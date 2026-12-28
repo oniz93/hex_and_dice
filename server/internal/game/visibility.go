@@ -130,6 +130,140 @@ func sortedCoords(set map[hex.Coord]bool) []hex.Coord {
 	return coords
 }
 
+func cloneVisibility(v *VisibilityState) *VisibilityState {
+	if v == nil {
+		return nil
+	}
+	out := &VisibilityState{
+		Visible:  make(map[hex.Coord]bool, len(v.Visible)),
+		Explored: make(map[hex.Coord]bool, len(v.Explored)),
+	}
+	for c, ok := range v.Visible {
+		if ok {
+			out.Visible[c] = true
+		}
+	}
+	for c, ok := range v.Explored {
+		if ok {
+			out.Explored[c] = true
+		}
+	}
+	return out
+}
+
+// snapshotVisibility deep-copies every player's visibility so pre-action
+// visibility can be consulted after RecalculateVisibility runs.
+func snapshotVisibility(gs *GameState) map[string]*VisibilityState {
+	out := make(map[string]*VisibilityState, len(gs.Visibility))
+	for playerID, vis := range gs.Visibility {
+		out[playerID] = cloneVisibility(vis)
+	}
+	return out
+}
+
+func visibleIn(vis *VisibilityState, pos hex.Coord) bool {
+	return vis != nil && vis.Visible[pos]
+}
+
+type turnStartEntity struct {
+	ownerID string
+	pos     hex.Coord
+}
+
+type turnStartMeta struct {
+	troops     map[string]turnStartEntity
+	structures map[string]turnStartEntity
+}
+
+func captureTurnStartMeta(gs *GameState) *turnStartMeta {
+	meta := &turnStartMeta{
+		troops:     make(map[string]turnStartEntity, len(gs.Troops)),
+		structures: make(map[string]turnStartEntity, len(gs.Structures)),
+	}
+	for id, troop := range gs.Troops {
+		if troop == nil {
+			continue
+		}
+		meta.troops[id] = turnStartEntity{ownerID: troop.OwnerID, pos: troop.Hex}
+	}
+	for id, structure := range gs.Structures {
+		if structure == nil {
+			continue
+		}
+		meta.structures[id] = turnStartEntity{ownerID: structure.OwnerID, pos: structure.Hex}
+	}
+	return meta
+}
+
+func (gs *GameState) turnStartEntityVisible(
+	playerID string,
+	prevVis *VisibilityState,
+	meta *turnStartMeta,
+	id string,
+	isTroop bool,
+) bool {
+	var entity turnStartEntity
+	found := false
+	if meta != nil {
+		if isTroop {
+			entity, found = meta.troops[id]
+		} else {
+			entity, found = meta.structures[id]
+		}
+	}
+	if !found {
+		if isTroop {
+			if troop := gs.Troops[id]; troop != nil {
+				entity = turnStartEntity{ownerID: troop.OwnerID, pos: troop.Hex}
+				found = true
+			}
+		} else if structure := gs.Structures[id]; structure != nil {
+			entity = turnStartEntity{ownerID: structure.OwnerID, pos: structure.Hex}
+			found = true
+		}
+	}
+	if !found {
+		return false
+	}
+	if entity.ownerID == playerID {
+		return true
+	}
+	return visibleIn(gs.VisibilityFor(playerID), entity.pos) || visibleIn(prevVis, entity.pos)
+}
+
+// FilteredTurnStartForPlayer strips healed/regen/sudden-death entries for
+// entities that are hidden from playerID. Owners always see their own effects
+// and visible enemy effects are preserved.
+func (gs *GameState) FilteredTurnStartForPlayer(playerID string, data *ws.TurnStartData, prevVis *VisibilityState) *ws.TurnStartData {
+	if data == nil {
+		return nil
+	}
+	out := *data
+	meta := gs.turnStartMeta
+
+	out.HealedUnits = make([]ws.HealedUnit, 0, len(data.HealedUnits))
+	for _, h := range data.HealedUnits {
+		if gs.turnStartEntityVisible(playerID, prevVis, meta, h.UnitID, true) {
+			out.HealedUnits = append(out.HealedUnits, h)
+		}
+	}
+
+	out.StructureRegens = make([]ws.StructureRegen, 0, len(data.StructureRegens))
+	for _, r := range data.StructureRegens {
+		if gs.turnStartEntityVisible(playerID, prevVis, meta, r.StructureID, false) {
+			out.StructureRegens = append(out.StructureRegens, r)
+		}
+	}
+
+	out.SuddenDeathDamages = make([]ws.SuddenDeathDamage, 0, len(data.SuddenDeathDamages))
+	for _, d := range data.SuddenDeathDamages {
+		if gs.turnStartEntityVisible(playerID, prevVis, meta, d.UnitID, true) {
+			out.SuddenDeathDamages = append(out.SuddenDeathDamages, d)
+		}
+	}
+	return &out
+}
+
 // FilteredForPlayer returns a deep-enough copy of the state as seen by
 // playerID. Own troops/structures are always present, enemy/neutral entities
 // are only present on currently visible hexes, and terrain is limited to
@@ -186,13 +320,13 @@ func (gs *GameState) FilteredForPlayer(playerID string) *GameState {
 }
 
 // deltaVisibleToPlayer reports whether a delta can be delivered to a player
-// without leaking hidden positions or hidden units. Deltas without positional
-// information (turn_start, game_over, combat involving that player's unit)
-// are delivered as before; positional deltas require visibility or ownership.
-func (gs *GameState) deltaVisibleToPlayer(playerID, msgType string, delta interface{}) bool {
-	vis := gs.VisibilityFor(playerID)
+// without leaking hidden positions or hidden units. prevVis is the visibility
+// snapshot captured before the action/recalculation so ownership/destruction
+// events are still delivered when a player's last vision source disappears.
+func (gs *GameState) deltaVisibleToPlayer(playerID, msgType string, delta interface{}, prevVis *VisibilityState) bool {
+	curVis := gs.VisibilityFor(playerID)
 	isVisible := func(pos hex.Coord) bool {
-		return vis != nil && vis.Visible[pos]
+		return visibleIn(curVis, pos) || visibleIn(prevVis, pos)
 	}
 
 	switch msgType {
@@ -206,7 +340,11 @@ func (gs *GameState) deltaVisibleToPlayer(playerID, msgType string, delta interf
 		}
 		from := hex.NewCoord(d.FromQ, d.FromR, d.FromS)
 		to := hex.NewCoord(d.ToQ, d.ToR, d.ToS)
-		return isVisible(from) && isVisible(to)
+		// Both endpoints must have been visible in the same visibility window.
+		if visibleIn(curVis, from) && visibleIn(curVis, to) {
+			return true
+		}
+		return visibleIn(prevVis, from) && visibleIn(prevVis, to)
 
 	case ws.MsgTroopPurchased:
 		d, ok := delta.(*ws.TroopPurchasedData)
@@ -257,6 +395,10 @@ func (gs *GameState) deltaVisibleToPlayer(playerID, msgType string, delta interf
 				return true
 			}
 		}
+		return false
+
+	case ws.MsgTurnStart:
+		// Turn start data is filtered per player before delivery.
 		return false
 
 	case ws.MsgCombatResult:

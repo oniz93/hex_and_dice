@@ -40,12 +40,15 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       }
     };
 
-    // Wire up attack arrow callback so combat events show projectiles + effects
-    ref.read(gameStateProvider.notifier).setAttackArrowCallback(
+    // Wire up attack arrow and troop destroyed callbacks so combat events show
+    // projectiles/effects and fog-hidden removals do not fake deaths.
+    final notifier = ref.read(gameStateProvider.notifier);
+    notifier.setAttackArrowCallback(
       (event) {
         game.showAttackArrow(event);
       },
     );
+    notifier.setTroopDestroyedCallback(game.markTroopDestroyed);
 
     debugPrint('GameScreen: initState called for room ${widget.roomId}');
 

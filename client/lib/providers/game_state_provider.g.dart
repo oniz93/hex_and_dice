@@ -41,7 +41,7 @@ final class GameStateNotifierProvider
   }
 }
 
-String _$gameStateNotifierHash() => r'7ca6de608929d967900024d0c4534291cd3e2365';
+String _$gameStateNotifierHash() => r'd6e99f3cec4eeee26b11cc87a4dc37020cfc8ec1';
 
 abstract class _$GameStateNotifier extends $Notifier<GameState?> {
   GameState? build();

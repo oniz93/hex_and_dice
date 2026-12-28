@@ -35,6 +35,20 @@ enum MapSize {
   large,
 }
 
+extension MapSizeRadius on MapSize {
+  /// Hex grid radius matching the server's MapSize.Radius().
+  int get radius {
+    switch (this) {
+      case MapSize.small:
+        return 7;
+      case MapSize.medium:
+        return 10;
+      case MapSize.large:
+        return 13;
+    }
+  }
+}
+
 enum TroopType {
   @JsonValue('marine')
   marine,

@@ -7,6 +7,7 @@ class TroopStatBlock {
   final int def;
   final int mobility;
   final int range;
+  final int visionRange;
   final String damage;
 
   const TroopStatBlock({
@@ -16,6 +17,7 @@ class TroopStatBlock {
     required this.def,
     required this.mobility,
     required this.range,
+    required this.visionRange,
     required this.damage,
   });
 }
@@ -28,6 +30,7 @@ const troopStats = {
     def: 14,
     mobility: 3,
     range: 1,
+    visionRange: 4,
     damage: '1D6+1',
   ),
   TroopType.sniper: TroopStatBlock(
@@ -37,6 +40,7 @@ const troopStats = {
     def: 11,
     mobility: 2,
     range: 3,
+    visionRange: 5,
     damage: '1D8',
   ),
   TroopType.hoverbike: TroopStatBlock(
@@ -46,6 +50,7 @@ const troopStats = {
     def: 12,
     mobility: 5,
     range: 1,
+    visionRange: 6,
     damage: '1D8+1',
   ),
   TroopType.mech: TroopStatBlock(
@@ -55,6 +60,7 @@ const troopStats = {
     def: 10,
     mobility: 1,
     range: 3,
+    visionRange: 3,
     damage: '2D6+2',
   ),
 };

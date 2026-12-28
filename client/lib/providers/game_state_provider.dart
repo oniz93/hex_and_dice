@@ -29,6 +29,14 @@ class GameStateNotifier extends _$GameStateNotifier {
     _onAttackArrow = cb;
   }
 
+  /// Callback to mark an entity as explicitly destroyed so HexGame plays its
+  /// death animation even under fog of war.
+  void Function(String unitId)? _onTroopDestroyed;
+
+  void setTroopDestroyedCallback(void Function(String unitId) cb) {
+    _onTroopDestroyed = cb;
+  }
+
   /// Look up a player's nickname from their UUID.
   String _playerName(String? ownerId) {
     if (state == null || ownerId == null || ownerId.isEmpty) return 'Neutral';
@@ -146,6 +154,7 @@ class GameStateNotifier extends _$GameStateNotifier {
       def: stats.def,
       mobility: stats.mobility,
       range: stats.range,
+      visionRange: stats.visionRange,
       damage: stats.damage,
       isReady: false,
       hasMoved: false,
@@ -384,6 +393,9 @@ class GameStateNotifier extends _$GameStateNotifier {
 
   void _handleTroopDestroyed(TroopDestroyedData data) {
     if (state == null) return;
+    // Notify before mutating state so HexGame knows this disappearance is a
+    // real destruction (death animation) rather than a fog reveal change.
+    _onTroopDestroyed?.call(data.unitId);
     final tMap = Map.of(state!.troops);
     tMap.remove(data.unitId);
     state = state!.copyWith(troops: tMap);

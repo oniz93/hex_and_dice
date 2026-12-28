@@ -133,8 +133,8 @@ class GameState {
     return {};
   }
 
-  static List<Map<String, int>> _hexSetToJson(Set<CubeCoord> hexes) {
-    return hexes.map((c) => {'q': c.q, 'r': c.r, 's': c.s}).toList();
+  static List<String> _hexSetToJson(Set<CubeCoord> hexes) {
+    return hexes.map((c) => c.toJson()).toList();
   }
 
   bool isHexVisible(CubeCoord hex) => !fogEnabled || visibleHexes.contains(hex);

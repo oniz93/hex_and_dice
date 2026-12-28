@@ -32,6 +32,10 @@ type GameState struct {
 	VisibleHexes  []hex.Coord `json:"visible_hexes,omitempty"`
 	ExploredHexes []hex.Coord `json:"explored_hexes,omitempty"`
 
+	// Transient entity ownership/position metadata captured before RunTurnStart
+	// mutates/removes units, used to fog-filter turn_start deltas.
+	turnStartMeta *turnStartMeta
+
 	Seed          int64     `json:"seed"`
 	CreatedAt     time.Time `json:"created_at"`
 	TurnStartedAt time.Time `json:"turn_started_at"`

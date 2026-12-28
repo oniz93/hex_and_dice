@@ -55,6 +55,8 @@ class TroopPopup extends ConsumerWidget {
                 label: 'MOB',
                 value: '${troop.remainingMobility}/${troop.mobility}'),
             _StatRow(label: 'RNG', value: '${troop.range}'),
+            if (troop.visionRange > 0)
+              _StatRow(label: 'VIS', value: '${troop.visionRange}'),
             _StatRow(label: 'DMG', value: troop.damage),
             const SizedBox(height: 8),
             Text(

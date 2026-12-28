@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/teomiscia/hexbattle/internal/config"
+	"github.com/teomiscia/hexbattle/internal/dice"
 	"github.com/teomiscia/hexbattle/internal/hex"
 	"github.com/teomiscia/hexbattle/internal/model"
 	"github.com/teomiscia/hexbattle/internal/ws"
@@ -530,5 +531,303 @@ func TestEngineSendFullStateIsPlayerSpecific(t *testing.T) {
 	state := decodeState(t, p1Envs[0])
 	if state.Troops[troopIDForOwner(gs, "p2")] != nil {
 		t.Fatal("sendFullState leaked hidden enemy")
+	}
+}
+
+type decodedEnvelope struct {
+	Type string
+	Data json.RawMessage
+}
+
+func decodeRawEnvelopes(t *testing.T, conn *ws.Connection) []decodedEnvelope {
+	t.Helper()
+	var out []decodedEnvelope
+	for {
+		select {
+		case data := <-conn.SendChan:
+			var env struct {
+				Type string          `json:"type"`
+				Data json.RawMessage `json:"data"`
+			}
+			if err := json.Unmarshal(data, &env); err != nil {
+				t.Fatalf("unmarshal envelope: %v", err)
+			}
+			out = append(out, decodedEnvelope{Type: env.Type, Data: env.Data})
+		default:
+			return out
+		}
+	}
+}
+
+func TestBroadcastDeltasDeliversLoneEnemyTroopDestroyedToVictim(t *testing.T) {
+	build := func() *GameState {
+		gs := NewTestGame().
+			WithTroop("p1", model.TroopMarine, hex.NewCoord(0, 0, 0), true).
+			WithTroop("p2", model.TroopMarine, hex.NewCoord(1, -1, 0), true).
+			Build()
+		p1ID := troopIDForOwner(gs, "p1")
+		p2ID := troopIDForOwner(gs, "p2")
+		gs.Troops[p1ID].ATK = 100
+		gs.Troops[p2ID].DEF = 0
+		gs.Troops[p2ID].CurrentHP = 1
+		gs.Troops[p2ID].MaxHP = 1
+		return gs
+	}
+
+	var (
+		engine *Engine
+		gs     *GameState
+		p2Conn *ws.Connection
+		p2ID   string
+		result *ActionResult
+	)
+	for seed := int64(1); seed <= 200; seed++ {
+		candidate := build()
+		candEngine, _, candP2 := newTestEngineWithConns(t, candidate)
+		candP2ID := troopIDForOwner(candidate, "p2")
+		p1ID := troopIDForOwner(candidate, "p1")
+		candResult := ExecuteAttack(candidate, dice.NewRoller(seed), "p1", p1ID, hex.NewCoord(1, -1, 0))
+		if !candResult.Ack {
+			continue
+		}
+		var killed bool
+		for i, delta := range candResult.Deltas {
+			if candResult.DeltaTypes[i] == ws.MsgTroopDestroyed {
+				if d, ok := delta.(*ws.TroopDestroyedData); ok && d.UnitID == candP2ID {
+					killed = true
+				}
+			}
+		}
+		if killed {
+			engine, gs, p2Conn, p2ID, result = candEngine, candidate, candP2, candP2ID, candResult
+			break
+		}
+	}
+	if result == nil {
+		t.Fatal("could not find a seed that kills the lone defender")
+	}
+
+	engine.broadcastDeltas(result)
+
+	// The victim's only vision source just died, so post-action visibility no
+	// longer contains the hex. The pre-action snapshot must keep the deltas.
+	if len(gs.VisibilityFor("p2").Visible) != 0 {
+		t.Fatalf("expected p2 visibility to be empty after lone troop death, got %v", gs.VisibilityFor("p2").Visible)
+	}
+
+	envs := decodeRawEnvelopes(t, p2Conn)
+	var sawCombat, sawDestroyed bool
+	for _, env := range envs {
+		switch env.Type {
+		case ws.MsgCombatResult:
+			sawCombat = true
+		case ws.MsgTroopDestroyed:
+			var d ws.TroopDestroyedData
+			if err := json.Unmarshal(env.Data, &d); err != nil {
+				t.Fatalf("unmarshal troop_destroyed: %v", err)
+			}
+			if d.UnitID == p2ID {
+				sawDestroyed = true
+			}
+		}
+	}
+	if !sawCombat {
+		t.Fatal("victim should still receive MsgCombatResult")
+	}
+	if !sawDestroyed {
+		t.Fatal("victim should still receive MsgTroopDestroyed when their lone troop dies")
+	}
+}
+
+func TestBroadcastDeltasDeliversLoneOwnedStructureCaptureToFormerOwner(t *testing.T) {
+	build := func() *GameState {
+		gs := NewTestGame().
+			WithTroop("p1", model.TroopMarine, hex.NewCoord(0, 0, 0), true).
+			WithStructure(model.StructureOutpost, "p2", hex.NewCoord(1, -1, 0)).
+			Build()
+		p1ID := troopIDForOwner(gs, "p1")
+		gs.Troops[p1ID].ATK = 100
+		p2StructID := structureIDForOwner(gs, "p2")
+		gs.Structures[p2StructID].DEF = 0
+		gs.Structures[p2StructID].CurrentHP = 1
+		gs.Structures[p2StructID].MaxHP = 8
+		return gs
+	}
+
+	var (
+		engine   *Engine
+		p2Conn   *ws.Connection
+		structID string
+		result   *ActionResult
+	)
+	for seed := int64(1); seed <= 200; seed++ {
+		candidate := build()
+		candEngine, _, candP2 := newTestEngineWithConns(t, candidate)
+		p1ID := troopIDForOwner(candidate, "p1")
+		candStructID := structureIDForOwner(candidate, "p2")
+		candResult := ExecuteAttack(candidate, dice.NewRoller(seed), "p1", p1ID, hex.NewCoord(1, -1, 0))
+		if !candResult.Ack {
+			continue
+		}
+		captured := false
+		for i, delta := range candResult.Deltas {
+			if candResult.DeltaTypes[i] == ws.MsgStructureAttacked {
+				if d, ok := delta.(*ws.StructureAttackedData); ok && d.Captured {
+					captured = true
+				}
+			}
+		}
+		if captured {
+			engine, p2Conn, structID, result = candEngine, candP2, candStructID, candResult
+			break
+		}
+	}
+	if result == nil {
+		t.Fatal("could not find a seed that captures the lone structure")
+	}
+
+	engine.broadcastDeltas(result)
+	envs := decodeRawEnvelopes(t, p2Conn)
+	var sawAttacked bool
+	for _, env := range envs {
+		if env.Type != ws.MsgStructureAttacked {
+			continue
+		}
+		var d ws.StructureAttackedData
+		if err := json.Unmarshal(env.Data, &d); err != nil {
+			t.Fatalf("unmarshal structure_attacked: %v", err)
+		}
+		if d.StructureID == structID && d.Captured && d.NewOwner == "p1" {
+			sawAttacked = true
+		}
+	}
+	if !sawAttacked {
+		t.Fatal("former owner should still receive MsgStructureAttacked for their lone captured structure")
+	}
+}
+
+func TestBroadcastTurnStartFiltersHiddenEnemyEvents(t *testing.T) {
+	gs := NewTestGame().
+		WithMapSize(model.MapSizeMedium).
+		WithTurn(31). // medium sudden-death threshold is 30 -> storm damages
+		WithTroop("p1", model.TroopMarine, hex.NewCoord(0, 0, 0), true).
+		WithTroop("p1", model.TroopMarine, hex.NewCoord(10, -9, -1), true).
+		WithTroop("p1", model.TroopMarine, hex.NewCoord(-10, 10, 0), true).
+		WithStructure(model.StructureOutpost, "p1", hex.NewCoord(-2, 0, 2)).
+		WithStructure(model.StructureOutpost, "p1", hex.NewCoord(5, -4, -1)).
+		WithStructure(model.StructureHQ, "p2", hex.NewCoord(7, -7, 0)).
+		Build()
+
+	hiddenHealedID := "unit_0_0_0"
+	visibleHealedID := "unit_10_-9_-1"
+	hiddenKilledID := "unit_-10_10_0"
+	hiddenRegenID := "struct_-2_0_2"
+	visibleRegenID := "struct_5_-4_-1"
+
+	gs.Troops[hiddenHealedID].CurrentHP = 5
+	gs.Troops[visibleHealedID].CurrentHP = 5
+	gs.Troops[hiddenKilledID].CurrentHP = 1
+	gs.Structures[hiddenRegenID].CurrentHP = 2
+	gs.Structures[visibleRegenID].CurrentHP = 2
+
+	// Confirm the hidden units really are invisible to p2 before the turn.
+	p2Vis := gs.VisibilityFor("p2")
+	for _, pos := range []hex.Coord{
+		hex.NewCoord(0, 0, 0),
+		hex.NewCoord(-10, 10, 0),
+		hex.NewCoord(-2, 0, 2),
+	} {
+		if p2Vis.Visible[pos] {
+			t.Fatalf("test setup: p2 should not see %v", pos)
+		}
+	}
+	if !p2Vis.Visible[hex.NewCoord(10, -9, -1)] || !p2Vis.Visible[hex.NewCoord(5, -4, -1)] {
+		t.Fatal("test setup: p2 should see the visible p1 units/outpost")
+	}
+
+	engine, p1Conn, p2Conn := newTestEngineWithConns(t, gs)
+	turnStart := RunTurnStart(gs, dice.NewRoller(42))
+	engine.broadcastDeltas(&ActionResult{
+		Ack:        true,
+		Deltas:     []interface{}{turnStart},
+		DeltaTypes: []string{ws.MsgTurnStart},
+	})
+
+	decodeTurnStart := func(conn *ws.Connection) *ws.TurnStartData {
+		t.Helper()
+		var data *ws.TurnStartData
+		for _, env := range decodeRawEnvelopes(t, conn) {
+			if env.Type != ws.MsgTurnStart {
+				continue
+			}
+			var ts ws.TurnStartData
+			if err := json.Unmarshal(env.Data, &ts); err != nil {
+				t.Fatalf("unmarshal turn_start: %v", err)
+			}
+			data = &ts
+		}
+		if data == nil {
+			t.Fatal("missing turn_start message")
+		}
+		return data
+	}
+
+	p1Turn := decodeTurnStart(p1Conn)
+	p2Turn := decodeTurnStart(p2Conn)
+
+	containsHealed := func(ts *ws.TurnStartData, id string) bool {
+		for _, h := range ts.HealedUnits {
+			if h.UnitID == id {
+				return true
+			}
+		}
+		return false
+	}
+	containsRegen := func(ts *ws.TurnStartData, id string) bool {
+		for _, r := range ts.StructureRegens {
+			if r.StructureID == id {
+				return true
+			}
+		}
+		return false
+	}
+	containsStorm := func(ts *ws.TurnStartData, id string) bool {
+		for _, d := range ts.SuddenDeathDamages {
+			if d.UnitID == id {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Active player p1 owns everything and must see all their own events.
+	if !containsHealed(p1Turn, hiddenHealedID) || !containsHealed(p1Turn, visibleHealedID) {
+		t.Fatalf("p1 should receive own healed units, got %+v", p1Turn.HealedUnits)
+	}
+	if !containsRegen(p1Turn, hiddenRegenID) || !containsRegen(p1Turn, visibleRegenID) {
+		t.Fatalf("p1 should receive own structure regens, got %+v", p1Turn.StructureRegens)
+	}
+	if !containsStorm(p1Turn, hiddenKilledID) || !containsStorm(p1Turn, visibleHealedID) {
+		t.Fatalf("p1 should receive own sudden-death casualties, got %+v", p1Turn.SuddenDeathDamages)
+	}
+
+	// Opponent p2 sees only visible enemy effects; hidden ones are stripped.
+	if containsHealed(p2Turn, hiddenHealedID) {
+		t.Fatalf("p2 leaked hidden enemy healed unit: %+v", p2Turn.HealedUnits)
+	}
+	if !containsHealed(p2Turn, visibleHealedID) {
+		t.Fatalf("p2 should preserve visible enemy healed unit, got %+v", p2Turn.HealedUnits)
+	}
+	if containsRegen(p2Turn, hiddenRegenID) {
+		t.Fatalf("p2 leaked hidden enemy structure regen: %+v", p2Turn.StructureRegens)
+	}
+	if !containsRegen(p2Turn, visibleRegenID) {
+		t.Fatalf("p2 should preserve visible enemy structure regen, got %+v", p2Turn.StructureRegens)
+	}
+	if containsStorm(p2Turn, hiddenKilledID) {
+		t.Fatalf("p2 leaked hidden enemy sudden-death casualty: %+v", p2Turn.SuddenDeathDamages)
+	}
+	if !containsStorm(p2Turn, visibleHealedID) {
+		t.Fatalf("p2 should preserve visible enemy sudden-death damage, got %+v", p2Turn.SuddenDeathDamages)
 	}
 }
