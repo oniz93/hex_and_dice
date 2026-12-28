@@ -255,8 +255,9 @@ class TroopComponent extends PositionComponent {
     }
 
     // Render HP bar (hidden once the unit is collapsing).
-    if (!isDying) {
-      final hpPct = troop.currentHp / troop.maxHp;
+    if (!isDying && troop.maxHp > 0) {
+      final hpPct =
+          (troop.currentHp / troop.maxHp).clamp(0.0, 1.0).toDouble();
       final paint = Paint()..color = const Color(0xFF00FF00);
       if (hpPct < 0.5) paint.color = const Color(0xFFFFFF00);
       if (hpPct < 0.25) paint.color = const Color(0xFFFF0000);

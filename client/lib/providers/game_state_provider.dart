@@ -177,9 +177,48 @@ class GameStateNotifier extends _$GameStateNotifier {
   void _handleCombatResult(CombatResultData data) {
     if (state == null) return;
 
+    // Capture pre-action snapshots before mutating state so the attack arrow
+    // callback receives the old positions/owners (and registers the target as
+    // animating) before Riverpod notifies the game screen synchronously.
     final tMap = Map<String, Troop>.from(state!.troops);
     final attacker = tMap[data.attackerId];
     final defender = tMap[data.defenderId];
+
+    // Fire attack arrow: attacker -> defender
+    if (attacker != null && defender != null) {
+      _onAttackArrow?.call(AttackEvent(
+        fromHex: attacker.hex,
+        toHex: defender.hex,
+        attackerId: data.attackerId,
+        targetId: data.defenderId,
+        hit: data.hit,
+        killed: data.killed,
+        captured: false,
+        damage: data.damage,
+        crit: data.crit,
+        fumble: data.fumble,
+      ));
+    }
+
+    // Counterattack
+    if (data.hasCounter) {
+      // Fire counter-attack arrow: defender -> attacker
+      if (defender != null && attacker != null) {
+        _onAttackArrow?.call(AttackEvent(
+          fromHex: defender.hex,
+          toHex: attacker.hex,
+          attackerId: data.defenderId,
+          targetId: data.attackerId,
+          hit: data.counterHit ?? false,
+          killed: data.attackerKilled,
+          captured: false,
+          damage: data.counterDamage ?? 0,
+          crit: data.counterNaturalRoll == 20,
+          fumble: data.counterNaturalRoll == 1,
+          isCounter: true,
+        ));
+      }
+    }
 
     if (attacker != null) {
       tMap[data.attackerId] = attacker.copyWith(
@@ -201,22 +240,6 @@ class GameStateNotifier extends _$GameStateNotifier {
     final atkUnit = attacker?.type.name.toUpperCase() ?? 'Unit';
     final defUnit = defender?.type.name.toUpperCase() ?? 'Unit';
 
-    // Fire attack arrow: attacker -> defender
-    if (attacker != null && defender != null) {
-      _onAttackArrow?.call(AttackEvent(
-        fromHex: attacker.hex,
-        toHex: defender.hex,
-        attackerId: data.attackerId,
-        targetId: data.defenderId,
-        hit: data.hit,
-        killed: data.killed,
-        captured: false,
-        damage: data.damage,
-        crit: data.crit,
-        fumble: data.fumble,
-      ));
-    }
-
     final audio = ref.read(audioServiceProvider);
     if (data.hit) {
       audio.playAttackHit();
@@ -231,25 +254,7 @@ class GameStateNotifier extends _$GameStateNotifier {
           '$atkOwner\'s $atkUnit missed $defOwner\'s $defUnit (Roll: ${data.hitRoll})');
     }
 
-    // Counterattack
     if (data.hasCounter) {
-      // Fire counter-attack arrow: defender -> attacker
-      if (defender != null && attacker != null) {
-        _onAttackArrow?.call(AttackEvent(
-          fromHex: defender.hex,
-          toHex: attacker.hex,
-          attackerId: data.defenderId,
-          targetId: data.attackerId,
-          hit: data.counterHit ?? false,
-          killed: data.attackerKilled,
-          captured: false,
-          damage: data.counterDamage ?? 0,
-          crit: data.counterNaturalRoll == 20,
-          fumble: data.counterNaturalRoll == 1,
-          isCounter: true,
-        ));
-      }
-
       if (data.counterHit == true) {
         audio.playAttackHit();
         log.addEntry(
@@ -273,6 +278,22 @@ class GameStateNotifier extends _$GameStateNotifier {
     final structure = sMap[data.structureId];
     final attacker = tMap[data.attackerId];
 
+    // Fire attack arrow: attacker troop -> structure, before updating state.
+    if (attacker != null && structure != null) {
+      _onAttackArrow?.call(AttackEvent(
+        fromHex: attacker.hex,
+        toHex: structure.hex,
+        attackerId: data.attackerId,
+        targetId: data.structureId,
+        targetIsStructure: true,
+        hit: data.damage > 0,
+        killed: false,
+        captured: data.captured,
+        newOwner: data.newOwner,
+        damage: data.damage,
+      ));
+    }
+
     if (structure != null) {
       sMap[data.structureId] = structure.copyWith(
         currentHp: data.structureHp,
@@ -292,22 +313,6 @@ class GameStateNotifier extends _$GameStateNotifier {
     final atkOwner = _playerName(attacker?.ownerId);
     final atkUnit = attacker?.type.name.toUpperCase() ?? 'Unit';
     final structName = structure?.type.name.toUpperCase() ?? 'Structure';
-
-    // Fire attack arrow: attacker troop -> structure
-    if (attacker != null && structure != null) {
-      _onAttackArrow?.call(AttackEvent(
-        fromHex: attacker.hex,
-        toHex: structure.hex,
-        attackerId: data.attackerId,
-        targetId: data.structureId,
-        targetIsStructure: true,
-        hit: data.damage > 0,
-        killed: false,
-        captured: data.captured,
-        newOwner: data.newOwner,
-        damage: data.damage,
-      ));
-    }
 
     final audio = ref.read(audioServiceProvider);
     if (data.damage > 0) {
@@ -333,20 +338,7 @@ class GameStateNotifier extends _$GameStateNotifier {
     final structure = sMap[data.structureId];
     final target = tMap[data.targetId];
 
-    // Apply damage to the target troop
-    if (target != null) {
-      tMap[data.targetId] = target.copyWith(currentHp: data.targetHp);
-    }
-
-    state = state!.copyWith(structures: sMap, troops: tMap);
-
-    final log = ref.read(combatLogProvider.notifier);
-    final structOwner = _playerName(structure?.ownerId);
-    final structName = structure?.type.name.toUpperCase() ?? 'Structure';
-    final targetOwner = _playerName(target?.ownerId);
-    final targetUnit = target?.type.name.toUpperCase() ?? 'Unit';
-
-    // Fire attack arrow: structure -> target troop
+    // Fire attack arrow: structure -> target troop, before updating state.
     if (structure != null && target != null) {
       _onAttackArrow?.call(AttackEvent(
         fromHex: structure.hex,
@@ -360,6 +352,19 @@ class GameStateNotifier extends _$GameStateNotifier {
         damage: data.damage,
       ));
     }
+
+    // Apply damage to the target troop
+    if (target != null) {
+      tMap[data.targetId] = target.copyWith(currentHp: data.targetHp);
+    }
+
+    state = state!.copyWith(structures: sMap, troops: tMap);
+
+    final log = ref.read(combatLogProvider.notifier);
+    final structOwner = _playerName(structure?.ownerId);
+    final structName = structure?.type.name.toUpperCase() ?? 'Structure';
+    final targetOwner = _playerName(target?.ownerId);
+    final targetUnit = target?.type.name.toUpperCase() ?? 'Unit';
 
     final audio = ref.read(audioServiceProvider);
     if (data.damage > 0) {

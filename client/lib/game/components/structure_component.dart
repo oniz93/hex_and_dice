@@ -211,8 +211,9 @@ class StructureComponent extends PositionComponent {
     }
 
     // Render HP bar (hidden once the structure is collapsing).
-    if (!isDying) {
-      final hpPct = structure.currentHp / structure.maxHp;
+    if (!isDying && structure.maxHp > 0) {
+      final hpPct =
+          (structure.currentHp / structure.maxHp).clamp(0.0, 1.0).toDouble();
       final paint = Paint()..color = const Color(0xFF00FF00);
       if (hpPct < 0.5) paint.color = const Color(0xFFFFFF00);
       if (hpPct < 0.25) paint.color = const Color(0xFFFF0000);

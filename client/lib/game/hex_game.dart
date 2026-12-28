@@ -263,6 +263,7 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
   /// Shows an animated projectile from attacker to target and applies the
   /// impact animation when it arrives.
   void showAttackArrow(AttackEvent event) {
+    if (!_loaded) return;
     final fromPixel = layout.hexToPixel(event.fromHex);
     final toPixel = layout.hexToPixel(event.toHex);
 
