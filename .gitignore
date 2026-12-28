@@ -62,3 +62,7 @@ server/*.log
 # Raw source art is kept outside version control.
 # The generated game sprites live in client/assets/images/sprites/.
 /assets
+
+# Python tooling
+__pycache__/
+*.pyc

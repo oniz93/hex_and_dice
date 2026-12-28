@@ -6,7 +6,7 @@ import 'hex_tile_component.dart';
 
 class HexMapComponent extends Component {
   final HexLayout layout;
-  final Map<TerrainType, Sprite> tileSprites;
+  final Map<TerrainType, List<Sprite>> tileSprites;
   final Map<CubeCoord, HexTileComponent> tiles = {};
 
   HexMapComponent(this.layout, this.tileSprites);
@@ -18,12 +18,21 @@ class HexMapComponent extends Component {
           coord: entry.key,
           terrain: entry.value,
           layout: layout,
-          sprite: tileSprites[entry.value],
+          sprite: _spriteFor(entry.key, entry.value),
         );
         tiles[entry.key] = tile;
         add(tile);
       }
     }
+  }
+
+  /// Picks one of the terrain's sprite variants from the cube coordinates.
+  /// Deterministic, so a hex always keeps the same variant.
+  Sprite? _spriteFor(CubeCoord coord, TerrainType terrain) {
+    final variants = tileSprites[terrain];
+    if (variants == null || variants.isEmpty) return null;
+    final index = (coord.q * 7 + coord.r * 13).abs() % variants.length;
+    return variants[index];
   }
 
   void updateHighlights(Set<CubeCoord> moves, Set<CubeCoord> attacks) {

@@ -16,7 +16,7 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
   final HexLayout layout =
       const HexLayout(32.0); // 64px hex width (2 * hexSize)
 
-  final Map<TerrainType, Sprite> tileSprites = {};
+  final Map<TerrainType, List<Sprite>> tileSprites = {};
   final Map<TroopType, Sprite> troopSprites = {};
   final Map<StructureType, Sprite> structureSprites = {};
   final Map<String, TroopComponent> _troopComponents = {};
@@ -38,13 +38,29 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
 
   @override
   Future<void> onLoad() async {
-    // Load sprites
-    tileSprites[TerrainType.plains] = await loadSprite('sprites/plains.png');
-    tileSprites[TerrainType.forest] = await loadSprite('sprites/forest.png');
-    tileSprites[TerrainType.water] = await loadSprite('sprites/water.png');
-    tileSprites[TerrainType.mountains] =
-        await loadSprite('sprites/mountain.png');
-    tileSprites[TerrainType.hills] = await loadSprite('sprites/hills.png');
+    // Load terrain sprites. Each terrain ships two variants; HexMapComponent
+    // picks one per hex from the cube coordinates so large maps do not look
+    // tiled.
+    tileSprites[TerrainType.plains] = [
+      await loadSprite('sprites/plains.png'),
+      await loadSprite('sprites/plains_b.png'),
+    ];
+    tileSprites[TerrainType.forest] = [
+      await loadSprite('sprites/forest.png'),
+      await loadSprite('sprites/forest_b.png'),
+    ];
+    tileSprites[TerrainType.water] = [
+      await loadSprite('sprites/water.png'),
+      await loadSprite('sprites/water_b.png'),
+    ];
+    tileSprites[TerrainType.mountains] = [
+      await loadSprite('sprites/mountain.png'),
+      await loadSprite('sprites/mountain_b.png'),
+    ];
+    tileSprites[TerrainType.hills] = [
+      await loadSprite('sprites/hills.png'),
+      await loadSprite('sprites/hills_b.png'),
+    ];
 
     // Troop and structure sprites are tinted with the team color at render
     // time, so the PNGs are grayscale.
