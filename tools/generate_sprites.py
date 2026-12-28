@@ -655,11 +655,135 @@ SPRITES = {
 }
 
 
+# --------------------------------------------------------------------------
+# animation atlases
+# --------------------------------------------------------------------------
+
+ATLAS_COLS = 4
+ATLAS_ROWS = 4
+ATLAS_SIZE = SIZE * ATLAS_COLS
+ATLAS_FILENAMES = {
+    filename: filename.replace(".png", "_atlas.png")
+    for filename in SPRITES
+}
+
+
+def _offset_frame(img: Image.Image, dx: int, dy: int) -> Image.Image:
+    out = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    out.paste(img, (dx, dy), img)
+    return out
+
+
+def _adjust_frame(
+    img: Image.Image,
+    *,
+    brightness: float = 1.0,
+    alpha: float = 1.0,
+) -> Image.Image:
+    """Scale RGB brightness and alpha while keeping the grayscale palette."""
+    r, g, b, a = img.split()
+    if brightness != 1.0:
+        r = r.point(lambda p: int(_clamp(p * brightness, 0, 255)))
+        g = g.point(lambda p: int(_clamp(p * brightness, 0, 255)))
+        b = b.point(lambda p: int(_clamp(p * brightness, 0, 255)))
+    if alpha != 1.0:
+        a = a.point(lambda p: int(_clamp(p * alpha, 0, 255)))
+    return Image.merge("RGBA", (r, g, b, a))
+
+
+def _add_muzzle_flash(img: Image.Image, cx: int, cy: int, radius: int,
+                      opacity: int) -> Image.Image:
+    """Draw a white-hot pixel burst; team tint turns it into a team-coloured flash."""
+    out = img.copy()
+    px = out.load()
+    for y in range(max(0, cy - radius), min(SIZE, cy + radius + 1)):
+        for x in range(max(0, cx - radius), min(SIZE, cx + radius + 1)):
+            dx = x - cx
+            dy = y - cy
+            in_star = (
+                (abs(dx) <= 1 and abs(dy) <= radius)
+                or (abs(dy) <= 1 and abs(dx) <= radius)
+                or (abs(dx) + abs(dy) <= 2)
+            )
+            if in_star:
+                px[x, y] = (255, 255, 255, max(opacity, px[x, y][3] if px[x, y][3] > 0 else 0))
+    return out
+
+
+def _death_frame(img: Image.Image, step: int, kind: str) -> Image.Image:
+    """Progressively squash, tilt and darken the sprite (collapse animation)."""
+    squash = (1.0, 0.86, 0.62, 0.38)[step]
+    angle = (0.0, 5.0, 13.0, 22.0)[step] * (-1 if kind == "structure" else 1)
+    brightness = (1.0, 0.86, 0.68, 0.46)[step]
+    alpha = (1.0, 1.0, 0.92, 0.78)[step]
+
+    if step == 0:
+        return img.copy()
+
+    height = max(6, int(round(SIZE * squash)))
+    squashed = img.resize((SIZE, height), Image.NEAREST)
+    canvas = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    canvas.paste(squashed, (0, SIZE - height), squashed)
+    rotated = canvas.rotate(
+        angle,
+        resample=Image.NEAREST,
+        center=(SIZE / 2, SIZE - 2),
+        fillcolor=(0, 0, 0, 0),
+    )
+    return _adjust_frame(rotated, brightness=brightness, alpha=alpha)
+
+
+def _atlas_frames(base: Image.Image, kind: str) -> list[list[Image.Image]]:
+    """Rows: idle, walk/active, attack, death; columns: 4 frames."""
+    if kind == "troop":
+        idle_offsets = [(0, 0), (0, -1), (0, 0), (0, 1)]
+        walk_offsets = [(-1, 0), (0, -1), (1, 0), (0, 0)]
+        flash_center = (30, 15)
+    else:
+        idle_offsets = [(0, 0), (0, -1), (0, 0), (0, 1)]
+        walk_offsets = [(0, 0), (0, -1), (0, 0), (0, 1)]
+        flash_center = (27, 10)
+
+    idle = [_offset_frame(base, dx, dy) for dx, dy in idle_offsets]
+    walk = [
+        _adjust_frame(_offset_frame(base, dx, dy), brightness=b)
+        for (dx, dy), b in zip(walk_offsets, (1.0, 1.08, 1.0, 0.94))
+    ]
+
+    attack = []
+    for step, (dx, flash_radius, flash_alpha) in enumerate(
+        ((-1, 1, 160), (-1, 3, 255), (0, 4, 230), (0, 2, 120))
+    ):
+        frame = _offset_frame(base, dx, -1 if step == 1 else 0)
+        frame = _adjust_frame(frame, brightness=1.06 if step in (1, 2) else 1.0)
+        frame = _add_muzzle_flash(
+            frame, flash_center[0], flash_center[1], flash_radius, flash_alpha
+        )
+        attack.append(frame)
+
+    death = [_death_frame(base, step, kind) for step in range(ATLAS_COLS)]
+    return [idle, walk, attack, death]
+
+
+def build_atlas(base: Image.Image, kind: str) -> Image.Image:
+    atlas = Image.new("RGBA", (ATLAS_SIZE, ATLAS_SIZE), (0, 0, 0, 0))
+    for row, frames in enumerate(_atlas_frames(base, kind)):
+        for col, frame in enumerate(frames):
+            atlas.paste(frame, (col * SIZE, row * SIZE), frame)
+    return atlas
+
+
 def main() -> None:
     os.makedirs(SPRITE_DIR, exist_ok=True)
     for filename, factory in SPRITES.items():
-        factory().image().save(os.path.join(SPRITE_DIR, filename))
+        base = factory().image()
+        base.save(os.path.join(SPRITE_DIR, filename))
         print(f"generated {filename}")
+        kind = "troop" if filename.startswith("troop_") else "structure"
+        atlas = build_atlas(base, kind)
+        atlas_filename = ATLAS_FILENAMES[filename]
+        atlas.save(os.path.join(SPRITE_DIR, atlas_filename))
+        print(f"generated {atlas_filename}")
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:go_router/go_router.dart';
 import '../screens/title_screen.dart';
 import '../screens/play_screen.dart';
@@ -19,7 +20,7 @@ final goRouter = GoRouter(
       final container = ProviderScope.containerOf(context, listen: false);
       final settings = container.read(settingsProvider);
       if (settings.gameId != null && settings.gameId!.isNotEmpty) {
-        print('Router: Active game found (${settings.gameId}), redirecting...');
+        debugPrint('Router: Active game found (${settings.gameId}), redirecting...');
         return '/game/${settings.gameId}';
       }
     }

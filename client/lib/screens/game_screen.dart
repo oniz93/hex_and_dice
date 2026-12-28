@@ -40,17 +40,12 @@ class _GameScreenState extends ConsumerState<GameScreen> {
       }
     };
 
-    // Wire up attack arrow callback so combat events show a projectile
+    // Wire up attack arrow callback so combat events show projectiles + effects
     ref.read(gameStateProvider.notifier).setAttackArrowCallback(
-        (from, to, targetId, isStructure, hit, killed, captured, newOwner) {
-      game.showAttackArrow(from, to,
-          targetId: targetId,
-          isStructure: isStructure,
-          hit: hit,
-          killed: killed,
-          captured: captured,
-          newOwner: newOwner);
-    });
+      (event) {
+        game.showAttackArrow(event);
+      },
+    );
 
     debugPrint('GameScreen: initState called for room ${widget.roomId}');
 
