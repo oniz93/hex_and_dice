@@ -2,12 +2,15 @@ import 'package:flutter/material.dart' hide Animation;
 import 'package:flame/game.dart';
 import 'package:flame/components.dart';
 import 'package:flame/events.dart';
+import '../models/attack_event.dart';
 import '../models/game_state.dart';
 import '../models/enums.dart';
+import 'animation/combat_feedback.dart';
 import 'components/hex_map_component.dart';
 import 'components/troop_component.dart';
 import 'components/structure_component.dart';
 import 'components/attack_arrow_component.dart';
+import 'components/floating_text_component.dart';
 import 'hex/cube_coord.dart';
 import 'hex/hex_layout.dart';
 
@@ -19,6 +22,8 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
   final Map<TerrainType, List<Sprite>> tileSprites = {};
   final Map<TroopType, Sprite> troopSprites = {};
   final Map<StructureType, Sprite> structureSprites = {};
+  final Map<TroopType, List<Sprite>> troopFrames = {};
+  final Map<StructureType, List<Sprite>> structureFrames = {};
   final Map<String, TroopComponent> _troopComponents = {};
   final Map<String, StructureComponent> _structureComponents = {};
 
@@ -63,21 +68,49 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
     ];
 
     // Troop and structure sprites are tinted with the team color at render
-    // time, so the PNGs are grayscale.
+    // time, so the PNGs are grayscale. Base sprites remain as a fallback; the
+    // 4x4 atlases supply idle/walk(active)/attack/death frames.
+    Future<List<Sprite>> loadFrames(String path) async {
+      final image = await images.load(path);
+      return [
+        for (int row = 0; row < 4; row++)
+          for (int col = 0; col < 4; col++)
+            Sprite(
+              image,
+              srcPosition: Vector2(col * 32.0, row * 32.0),
+              srcSize: Vector2(32, 32),
+            ),
+      ];
+    }
+
     troopSprites[TroopType.marine] =
         await loadSprite('sprites/troop_marine.png');
+    troopFrames[TroopType.marine] =
+        await loadFrames('sprites/troop_marine_atlas.png');
     troopSprites[TroopType.sniper] =
         await loadSprite('sprites/troop_sniper.png');
+    troopFrames[TroopType.sniper] =
+        await loadFrames('sprites/troop_sniper_atlas.png');
     troopSprites[TroopType.hoverbike] =
         await loadSprite('sprites/troop_hoverbike.png');
+    troopFrames[TroopType.hoverbike] =
+        await loadFrames('sprites/troop_hoverbike_atlas.png');
     troopSprites[TroopType.mech] =
         await loadSprite('sprites/troop_mech.png');
+    troopFrames[TroopType.mech] =
+        await loadFrames('sprites/troop_mech_atlas.png');
     structureSprites[StructureType.outpost] =
         await loadSprite('sprites/structure_outpost.png');
+    structureFrames[StructureType.outpost] =
+        await loadFrames('sprites/structure_outpost_atlas.png');
     structureSprites[StructureType.commandCenter] =
         await loadSprite('sprites/structure_command_center.png');
+    structureFrames[StructureType.commandCenter] =
+        await loadFrames('sprites/structure_command_center_atlas.png');
     structureSprites[StructureType.hq] =
         await loadSprite('sprites/structure_hq.png');
+    structureFrames[StructureType.hq] =
+        await loadFrames('sprites/structure_hq_atlas.png');
 
     hexMap = HexMapComponent(layout, tileSprites);
     world.add(hexMap);
@@ -126,6 +159,7 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
           layout: layout,
           teamColor: color,
           sprite: structureSprites[s.type],
+          frames: structureFrames[s.type],
         );
         _structureComponents[s.id] = sc;
         world.add(sc);
@@ -147,6 +181,7 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
           layout: layout,
           teamColor: color,
           sprite: troopSprites[t.type],
+          frames: troopFrames[t.type],
         );
         _troopComponents[t.id] = tc;
         world.add(tc);
@@ -158,14 +193,42 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
       }
     }
 
-    // Remove dead troops -- but skip those currently animating (flash in progress)
-    final toRemove = _troopComponents.keys
+    // Remove missing troops with a collapse animation. Entities already in a
+    // projectile-hit animation are managed by the impact callbacks.
+    final missingTroops = _troopComponents.keys
         .where((id) =>
             !state.troops.containsKey(id) && !_animatingEntities.contains(id))
         .toList();
-    for (final id in toRemove) {
-      _troopComponents[id]?.removeFromParent();
-      _troopComponents.remove(id);
+    for (final id in missingTroops) {
+      final tc = _troopComponents[id];
+      if (tc == null) continue;
+      _animatingEntities.add(id);
+      tc.startDeath(() {
+        tc.removeFromParent();
+        if (identical(_troopComponents[id], tc)) {
+          _troopComponents.remove(id);
+        }
+        _animatingEntities.remove(id);
+      });
+    }
+
+    // Same for structures (e.g. if a future rule destroys one).
+    final missingStructures = _structureComponents.keys
+        .where((id) =>
+            !state.structures.containsKey(id) &&
+            !_animatingEntities.contains(id))
+        .toList();
+    for (final id in missingStructures) {
+      final sc = _structureComponents[id];
+      if (sc == null) continue;
+      _animatingEntities.add(id);
+      sc.startDeath(() {
+        sc.removeFromParent();
+        if (identical(_structureComponents[id], sc)) {
+          _structureComponents.remove(id);
+        }
+        _animatingEntities.remove(id);
+      });
     }
   }
 
@@ -173,47 +236,117 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
     hexMap.updateHighlights(moves, attacks);
   }
 
-  /// Shows an animated projectile arrow from [fromHex] to [toHex].
-  /// When the projectile impacts, if [hit] is true, the target entity flashes
-  /// red twice. If [killed] is true the troop is removed after the flash.
-  /// If [captured] is true the structure owner changes after the flash.
-  void showAttackArrow(
-    CubeCoord fromHex,
-    CubeCoord toHex, {
-    required String targetId,
-    required bool isStructure,
-    required bool hit,
-    required bool killed,
-    required bool captured,
-    String? newOwner,
-  }) {
-    final fromPixel = layout.hexToPixel(fromHex);
-    final toPixel = layout.hexToPixel(toHex);
+  ProjectileStyle _styleForAttacker(AttackEvent event) {
+    if (event.attackerIsStructure) return ProjectileStyle.emplacement;
+    final attacker = event.attackerId != null
+        ? _troopComponents[event.attackerId!]?.troop.type
+        : null;
+    if (attacker != null) return projectileStyleForTroop(attacker);
+    return ProjectileStyle.bullet;
+  }
 
-    // If the target will be visually affected, mark it as animating so
+  double _durationForStyle(ProjectileStyle style) {
+    switch (style) {
+      case ProjectileStyle.bullet:
+        return 0.30;
+      case ProjectileStyle.beam:
+        return 0.18;
+      case ProjectileStyle.plasma:
+        return 0.38;
+      case ProjectileStyle.shell:
+        return 0.48;
+      case ProjectileStyle.emplacement:
+        return 0.40;
+    }
+  }
+
+  /// Shows an animated projectile from attacker to target and applies the
+  /// impact animation when it arrives.
+  void showAttackArrow(AttackEvent event) {
+    if (!_loaded) return;
+    final fromPixel = layout.hexToPixel(event.fromHex);
+    final toPixel = layout.hexToPixel(event.toHex);
+
+    // Mark the target as animating whenever it will be affected so
     // updateGameState won't remove/update it mid-flight.
-    if (hit && (killed || captured)) {
-      _animatingEntities.add(targetId);
+    if (event.hit) {
+      _animatingEntities.add(event.targetId);
     }
 
+    final style = _styleForAttacker(event);
+    if (event.attackerId != null) {
+      if (event.attackerIsStructure) {
+        _structureComponents[event.attackerId!]?.playAttack();
+      } else {
+        _troopComponents[event.attackerId!]?.playAttack();
+      }
+    }
+
+    final isHit = event.hit;
     final arrow = AttackArrowComponent(
       from: Vector2(fromPixel.dx, fromPixel.dy),
       to: Vector2(toPixel.dx, toPixel.dy),
+      duration: _durationForStyle(style),
+      style: style,
+      hit: isHit,
       onImpact: () {
-        if (!hit) {
+        _spawnCombatFeedback(event, fromPixel, toPixel);
+
+        if (!isHit) {
           // Miss -- nothing to flash, just clean up
-          _animatingEntities.remove(targetId);
+          _animatingEntities.remove(event.targetId);
           return;
         }
 
-        if (isStructure) {
-          _handleStructureImpact(targetId, killed, captured, newOwner);
+        if (event.targetIsStructure) {
+          _handleStructureImpact(
+              event.targetId, event.killed, event.captured, event.newOwner);
         } else {
-          _handleTroopImpact(targetId, killed);
+          _handleTroopImpact(event.targetId, event.killed);
         }
       },
     );
     world.add(arrow);
+  }
+
+  void _spawnCombatFeedback(AttackEvent event, Offset fromPixel, Offset toPixel) {
+    final text = combatFeedbackText(
+      hit: event.hit,
+      damage: event.damage,
+      crit: event.crit,
+      fumble: event.fumble,
+      captured: event.captured,
+    );
+    final color = combatFeedbackColor(
+      hit: event.hit,
+      crit: event.crit,
+      fumble: event.fumble,
+      captured: event.captured,
+    );
+
+    // Fumbles float above the attacker; everything else above the target.
+    final anchor = event.fumble ? fromPixel : toPixel;
+    final pos = Vector2(
+      anchor.dx,
+      anchor.dy - 26,
+    );
+    world.add(FloatingTextComponent(
+      position: pos,
+      text: text,
+      color: color,
+      fontSize: event.crit ? 17 : 14,
+    ));
+
+    if (event.isCounter && event.hit) {
+      world.add(FloatingTextComponent(
+        position: Vector2(toPixel.dx, toPixel.dy - 42),
+        text: 'COUNTER',
+        color: const Color(0xFF80D8FF),
+        fontSize: 10,
+        riseDistance: 18,
+        duration: 0.7,
+      ));
+    }
   }
 
   void _handleTroopImpact(String troopId, bool killed) {
@@ -223,17 +356,23 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
       return;
     }
 
+    if (killed) {
+      tc.startDeath(() {
+        tc.removeFromParent();
+        if (identical(_troopComponents[troopId], tc)) {
+          _troopComponents.remove(troopId);
+        }
+        _animatingEntities.remove(troopId);
+      });
+      return;
+    }
+
     tc.startFlash(() {
       _animatingEntities.remove(troopId);
-      if (killed) {
-        tc.removeFromParent();
-        _troopComponents.remove(troopId);
-      } else {
-        // Re-apply latest game state to this troop if it still exists
-        if (gameState != null && gameState!.troops.containsKey(troopId)) {
-          final t = gameState!.troops[troopId]!;
-          tc.updateTroop(t, getPlayerColor(t.ownerId));
-        }
+      // Re-apply latest game state to this troop if it still exists
+      if (gameState != null && gameState!.troops.containsKey(troopId)) {
+        final t = gameState!.troops[troopId]!;
+        tc.updateTroop(t, getPlayerColor(t.ownerId));
       }
     });
   }
@@ -243,6 +382,17 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
     final sc = _structureComponents[structureId];
     if (sc == null) {
       _animatingEntities.remove(structureId);
+      return;
+    }
+
+    if (killed) {
+      sc.startDeath(() {
+        sc.removeFromParent();
+        if (identical(_structureComponents[structureId], sc)) {
+          _structureComponents.remove(structureId);
+        }
+        _animatingEntities.remove(structureId);
+      });
       return;
     }
 
