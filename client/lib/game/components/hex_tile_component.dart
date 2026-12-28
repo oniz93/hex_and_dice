@@ -7,6 +7,8 @@ import 'dart:math' as math;
 
 enum HighlightType { none, move, attack }
 
+enum FogState { visible, explored, hidden }
+
 class HexTileComponent extends PositionComponent {
   final CubeCoord coord;
   final TerrainType terrain;
@@ -14,6 +16,7 @@ class HexTileComponent extends PositionComponent {
   final Sprite? sprite;
 
   HighlightType highlight = HighlightType.none;
+  FogState fog = FogState.visible;
 
   HexTileComponent({
     required this.coord,
@@ -108,6 +111,32 @@ class HexTileComponent extends PositionComponent {
           path,
           Paint()
             ..color = highlightColor
+            ..style = PaintingStyle.fill);
+    }
+
+    // Fog of war overlay: explored-but-not-visible hexes are darkened terrain
+    // memory; hidden tiles are nearly opaque.
+    if (fog != FogState.visible) {
+      final path = Path();
+      for (int i = 0; i < 6; i++) {
+        final angle = 2 * math.pi / 6 * (i + 0.5);
+        final x = size.x / 2 + layout.hexSize * math.cos(angle);
+        final y = size.y / 2 + layout.hexSize * math.sin(angle);
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      path.close();
+
+      final fogColor = fog == FogState.explored
+          ? const Color(0x99060A12)
+          : const Color(0xF2060A12);
+      canvas.drawPath(
+          path,
+          Paint()
+            ..color = fogColor
             ..style = PaintingStyle.fill);
     }
   }

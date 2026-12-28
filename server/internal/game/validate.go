@@ -116,6 +116,11 @@ func ValidateAttack(gs *GameState, playerID string, unitID string, target hex.Co
 		return model.ErrInvalidAttack, "target is out of attack range"
 	}
 
+	// Fog of war: a player cannot target a hex they cannot currently see.
+	if gs.VisibilityFor(playerID) != nil && !gs.IsHexVisibleTo(playerID, target) {
+		return model.ErrInvalidAttack, "target hex is not visible"
+	}
+
 	// Check there is a valid target at that hex
 	enemyTroop := gs.TroopAtHex(target)
 	enemyStructure := gs.StructureAtHex(target)

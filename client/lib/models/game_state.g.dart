@@ -30,6 +30,13 @@ GameState _$GameStateFromJson(Map<String, dynamic> json) => GameState(
   terrain: json['terrain'] == null
       ? {}
       : GameState._terrainFromJson(json['terrain'] as Map<String, dynamic>),
+  fogEnabled: json['fog_enabled'] as bool? ?? false,
+  visibleHexes: json['visible_hexes'] == null
+      ? {}
+      : GameState._hexSetFromJson(json['visible_hexes']),
+  exploredHexes: json['explored_hexes'] == null
+      ? {}
+      : GameState._hexSetFromJson(json['explored_hexes']),
   seed: (json['seed'] as num).toInt(),
   createdAt: DateTime.parse(json['created_at'] as String),
   turnStartedAt: DateTime.parse(json['turn_started_at'] as String),
@@ -54,6 +61,9 @@ Map<String, dynamic> _$GameStateToJson(GameState instance) => <String, dynamic>{
   'troops': instance.troops,
   'structures': instance.structures,
   'terrain': GameState._terrainToJson(instance.terrain),
+  'fog_enabled': instance.fogEnabled,
+  'visible_hexes': GameState._hexSetToJson(instance.visibleHexes),
+  'explored_hexes': GameState._hexSetToJson(instance.exploredHexes),
   'seed': instance.seed,
   'created_at': instance.createdAt.toIso8601String(),
   'turn_started_at': instance.turnStartedAt.toIso8601String(),

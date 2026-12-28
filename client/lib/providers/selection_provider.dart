@@ -138,6 +138,7 @@ class SelectionStateNotifier extends _$SelectionStateNotifier {
       final inRange = troop.hex.spiral(troop.range);
       for (final h in inRange) {
         if (h == troop.hex) continue; // Cannot attack self
+        if (!gameState.isHexVisible(h)) continue; // Hidden by fog
 
         final targetTroop = gameState.troopAt(h);
         final targetStructure = gameState.structureAt(h);

@@ -40,7 +40,7 @@ final class TurnTimerProvider extends $NotifierProvider<TurnTimer, int> {
   }
 }
 
-String _$turnTimerHash() => r'b52aa314c144d2b360f6d0c8da371cbe8c7267ee';
+String _$turnTimerHash() => r'3032b56ec93a17091e40b917410347a9bb426bbf';
 
 abstract class _$TurnTimer extends $Notifier<int> {
   int build();

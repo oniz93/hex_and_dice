@@ -50,6 +50,7 @@ func NewTroopFromBalance(id string, troopType model.TroopType, ownerID string, p
 		DEF:               tc.DEF,
 		Mobility:          tc.Mobility,
 		Range:             tc.Range,
+		VisionRange:       troopVisionValue(tc),
 		Damage:            tc.Damage,
 		IsReady:           false, // cannot act on purchase turn
 		HasMoved:          false,
@@ -69,18 +70,19 @@ func NewStructureFromBalance(id string, sType model.StructureType, ownerID strin
 		return nil, fmt.Errorf("unknown structure type: %s", sType)
 	}
 	return &model.Structure{
-		ID:        id,
-		Type:      sType,
-		OwnerID:   ownerID,
-		Hex:       pos,
-		CurrentHP: sc.HP,
-		MaxHP:     sc.HP,
-		ATK:       sc.ATK,
-		DEF:       sc.DEF,
-		Range:     sc.Range,
-		Damage:    sc.Damage,
-		Income:    sc.Income,
-		CanSpawn:  sc.Spawn,
+		ID:          id,
+		Type:        sType,
+		OwnerID:     ownerID,
+		Hex:         pos,
+		CurrentHP:   sc.HP,
+		MaxHP:       sc.HP,
+		ATK:         sc.ATK,
+		DEF:         sc.DEF,
+		Range:       sc.Range,
+		VisionRange: structureVisionValue(sc),
+		Damage:      sc.Damage,
+		Income:      sc.Income,
+		CanSpawn:    sc.Spawn,
 	}, nil
 }
 
@@ -167,4 +169,55 @@ func DominanceTurnsRequired() int {
 		return 3
 	}
 	return Balance.WinCond.DominanceTurnsRequired
+}
+
+func defaultTroopVision(rangeValue, mobility int) int {
+	v := rangeValue + 1
+	if mobility+1 > v {
+		v = mobility + 1
+	}
+	if v < 3 {
+		v = 3
+	}
+	return v
+}
+
+func defaultStructureVision(rangeValue int) int {
+	v := rangeValue + 2
+	if v < 3 {
+		v = 3
+	}
+	return v
+}
+
+func troopVisionValue(tc config.TroopConfig) int {
+	if tc.VisionRange > 0 {
+		return tc.VisionRange
+	}
+	return defaultTroopVision(tc.Range, tc.Mobility)
+}
+
+func structureVisionValue(sc config.StructureConfig) int {
+	if sc.VisionRange > 0 {
+		return sc.VisionRange
+	}
+	return defaultStructureVision(sc.Range)
+}
+
+// EffectiveTroopVision returns the troop's vision range, falling back to a
+// sane default for legacy snapshots/configs that predate VisionRange.
+func EffectiveTroopVision(t *model.Troop) int {
+	if t.VisionRange > 0 {
+		return t.VisionRange
+	}
+	return defaultTroopVision(t.Range, t.Mobility)
+}
+
+// EffectiveStructureVision returns the structure's vision range, falling back
+// to a sane default for legacy snapshots/configs that predate VisionRange.
+func EffectiveStructureVision(s *model.Structure) int {
+	if s.VisionRange > 0 {
+		return s.VisionRange
+	}
+	return defaultStructureVision(s.Range)
 }

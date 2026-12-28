@@ -22,8 +22,9 @@ class Pathfinding {
       for (int i = 0; i < 6; i++) {
         final neighbor = _neighbor(current.coord, i);
 
-        // check bounds / passable
+        // check bounds / passable and visible under fog of war
         if (!state.terrain.containsKey(neighbor)) continue;
+        if (!state.isHexVisible(neighbor)) continue;
         final terrain = state.terrain[neighbor]!;
         var cost = _movementCost(terrain);
         if (cost == 0) continue; // Impassable
@@ -53,6 +54,7 @@ class Pathfinding {
     // Exclude start position and occupied cells
     return visited.where((h) {
       if (h == start) return false;
+      if (!state.isHexVisible(h)) return false;
       // Cannot end move on another troop or a structure
       if (state.troopAt(h) != null) return false;
       if (state.structureAt(h) != null) return false;

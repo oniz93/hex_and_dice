@@ -11,6 +11,7 @@ troops:
     def: 14
     mobility: 3
     range: 1
+    vision_range: 4
     damage: "1D6+1"
   sniper:
     cost: 150
@@ -19,6 +20,7 @@ troops:
     def: 11
     mobility: 2
     range: 3
+    vision_range: 5
     damage: "1D8"
   hoverbike:
     cost: 200
@@ -27,6 +29,7 @@ troops:
     def: 12
     mobility: 5
     range: 1
+    vision_range: 6
     damage: "1D8+1"
   mech:
     cost: 350
@@ -35,6 +38,7 @@ troops:
     def: 10
     mobility: 1
     range: 3
+    vision_range: 3
     damage: "2D6+2"
     anti_structure_multiplier: 2
 
@@ -44,6 +48,7 @@ structures:
     atk: 2
     def: 12
     range: 2
+    vision_range: 4
     damage: "1D4"
     income: 50
     spawn: true
@@ -52,6 +57,7 @@ structures:
     atk: 4
     def: 15
     range: 3
+    vision_range: 5
     damage: "1D6+2"
     income: 50
     spawn: true
@@ -60,6 +66,7 @@ structures:
     atk: 3
     def: 16
     range: 2
+    vision_range: 5
     damage: "1D6"
     income: 0
     spawn: true

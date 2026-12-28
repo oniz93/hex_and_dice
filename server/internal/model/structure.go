@@ -6,18 +6,19 @@ import (
 
 // Structure represents a capturable building on the map.
 type Structure struct {
-	ID        string        `json:"id"`
-	Type      StructureType `json:"type"`
-	OwnerID   string        `json:"owner_id"` // Empty string = neutral
-	Hex       hex.Coord     `json:"hex"`
-	CurrentHP int           `json:"current_hp"`
-	MaxHP     int           `json:"max_hp"`
-	ATK       int           `json:"atk"`
-	DEF       int           `json:"def"`
-	Range     int           `json:"range"`
-	Damage    string        `json:"damage"` // Dice notation
-	Income    int           `json:"income"`
-	CanSpawn  bool          `json:"can_spawn"`
+	ID          string        `json:"id"`
+	Type        StructureType `json:"type"`
+	OwnerID     string        `json:"owner_id"` // Empty string = neutral
+	Hex         hex.Coord     `json:"hex"`
+	CurrentHP   int           `json:"current_hp"`
+	MaxHP       int           `json:"max_hp"`
+	ATK         int           `json:"atk"`
+	DEF         int           `json:"def"`
+	Range       int           `json:"range"`
+	VisionRange int           `json:"vision_range"`
+	Damage      string        `json:"damage"` // Dice notation
+	Income      int           `json:"income"`
+	CanSpawn    bool          `json:"can_spawn"`
 }
 
 // IsNeutral returns true if the structure has no owner.

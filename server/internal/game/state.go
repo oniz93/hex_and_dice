@@ -10,21 +10,31 @@ import (
 
 // GameState holds the complete state of an active game.
 type GameState struct {
-	ID            string                          `json:"id"`
-	Phase         model.GamePhase                 `json:"phase"`
-	MapSize       model.MapSize                   `json:"map_size"`
-	TurnMode      model.TurnMode                  `json:"turn_mode"`
-	TurnTimer     int                             `json:"turn_timer"` // seconds per turn
-	TurnNumber    int                             `json:"turn_number"`
-	ActivePlayer  int                             `json:"active_player"` // 0 or 1 (index into Players)
-	Players       [2]model.PlayerState            `json:"players"`
-	Troops        map[string]*model.Troop         `json:"troops"`     // unit_id -> troop
-	Structures    map[string]*model.Structure     `json:"structures"` // structure_id -> structure
-	Terrain       map[hex.Coord]model.TerrainType `json:"terrain"`    // hex -> terrain type
-	Grid          *hex.Grid                       `json:"-"`          // not serialized, rebuilt from MapSize
-	Seed          int64                           `json:"seed"`
-	CreatedAt     time.Time                       `json:"created_at"`
-	TurnStartedAt time.Time                       `json:"turn_started_at"`
+	ID           string                          `json:"id"`
+	Phase        model.GamePhase                 `json:"phase"`
+	MapSize      model.MapSize                   `json:"map_size"`
+	TurnMode     model.TurnMode                  `json:"turn_mode"`
+	TurnTimer    int                             `json:"turn_timer"` // seconds per turn
+	TurnNumber   int                             `json:"turn_number"`
+	ActivePlayer int                             `json:"active_player"` // 0 or 1 (index into Players)
+	Players      [2]model.PlayerState            `json:"players"`
+	Troops       map[string]*model.Troop         `json:"troops"`     // unit_id -> troop
+	Structures   map[string]*model.Structure     `json:"structures"` // structure_id -> structure
+	Terrain      map[hex.Coord]model.TerrainType `json:"terrain"`    // hex -> terrain type
+	Grid         *hex.Grid                       `json:"-"`          // not serialized, rebuilt from MapSize
+
+	// Fog of war state persisted with the authoritative snapshot. It is
+	// stripped from per-player filtered snapshots.
+	Visibility map[string]*VisibilityState `json:"visibility,omitempty"`
+
+	// Per-player fog fields populated only on FilteredForPlayer snapshots.
+	FogEnabled    bool        `json:"fog_enabled,omitempty"`
+	VisibleHexes  []hex.Coord `json:"visible_hexes,omitempty"`
+	ExploredHexes []hex.Coord `json:"explored_hexes,omitempty"`
+
+	Seed          int64     `json:"seed"`
+	CreatedAt     time.Time `json:"created_at"`
+	TurnStartedAt time.Time `json:"turn_started_at"`
 
 	// Sudden death state
 	SuddenDeathActive bool `json:"sudden_death_active"`
@@ -60,6 +70,7 @@ func NewGameState(id string, settings model.RoomSettings, p1, p2 model.PlayerSta
 		Structures:           make(map[string]*model.Structure),
 		Terrain:              make(map[hex.Coord]model.TerrainType),
 		Grid:                 hex.NewGrid(settings.MapSize.Radius()),
+		Visibility:           make(map[string]*VisibilityState),
 		Seed:                 seed,
 		CreatedAt:            time.Now(),
 		SuddenDeathActive:    false,
@@ -228,8 +239,10 @@ func DeserializeGameState(data []byte) (*GameState, error) {
 	if err := json.Unmarshal(data, &gs); err != nil {
 		return nil, err
 	}
-	// Rebuild non-serialized fields
+	// Rebuild non-serialized fields and visibility for restored games that
+	// predate persisted visibility.
 	gs.Grid = hex.NewGrid(gs.MapSize.Radius())
+	RecalculateVisibility(&gs)
 	return &gs, nil
 }
 

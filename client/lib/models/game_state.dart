@@ -33,6 +33,23 @@ class GameState {
   @JsonKey(fromJson: _terrainFromJson, toJson: _terrainToJson, defaultValue: {})
   final Map<CubeCoord, TerrainType> terrain;
 
+  @JsonKey(name: 'fog_enabled', defaultValue: false)
+  final bool fogEnabled;
+  @JsonKey(
+    name: 'visible_hexes',
+    fromJson: _hexSetFromJson,
+    toJson: _hexSetToJson,
+    defaultValue: {},
+  )
+  final Set<CubeCoord> visibleHexes;
+  @JsonKey(
+    name: 'explored_hexes',
+    fromJson: _hexSetFromJson,
+    toJson: _hexSetToJson,
+    defaultValue: {},
+  )
+  final Set<CubeCoord> exploredHexes;
+
   final int seed;
   @JsonKey(name: 'created_at')
   final DateTime createdAt;
@@ -65,6 +82,9 @@ class GameState {
     required this.troops,
     required this.structures,
     required this.terrain,
+    this.fogEnabled = false,
+    this.visibleHexes = const {},
+    this.exploredHexes = const {},
     required this.seed,
     required this.createdAt,
     required this.turnStartedAt,
@@ -102,6 +122,26 @@ class GameState {
     });
   }
 
+  static Set<CubeCoord> _hexSetFromJson(dynamic json) {
+    if (json == null) return {};
+    if (json is List) {
+      return json.map((e) => CubeCoord.fromJson(e)).toSet();
+    }
+    if (json is Map) {
+      return json.values.map((e) => CubeCoord.fromJson(e)).toSet();
+    }
+    return {};
+  }
+
+  static List<Map<String, int>> _hexSetToJson(Set<CubeCoord> hexes) {
+    return hexes.map((c) => {'q': c.q, 'r': c.r, 's': c.s}).toList();
+  }
+
+  bool isHexVisible(CubeCoord hex) => !fogEnabled || visibleHexes.contains(hex);
+
+  bool isHexExplored(CubeCoord hex) =>
+      !fogEnabled || exploredHexes.contains(hex);
+
   PlayerState get activePlayerState => players[activePlayer];
   PlayerState get inactivePlayerState => players[1 - activePlayer];
 
@@ -135,6 +175,9 @@ class GameState {
     Map<String, Troop>? troops,
     Map<String, Structure>? structures,
     Map<CubeCoord, TerrainType>? terrain,
+    bool? fogEnabled,
+    Set<CubeCoord>? visibleHexes,
+    Set<CubeCoord>? exploredHexes,
     int? seed,
     DateTime? createdAt,
     DateTime? turnStartedAt,
@@ -157,6 +200,9 @@ class GameState {
       troops: troops ?? this.troops,
       structures: structures ?? this.structures,
       terrain: terrain ?? this.terrain,
+      fogEnabled: fogEnabled ?? this.fogEnabled,
+      visibleHexes: visibleHexes ?? this.visibleHexes,
+      exploredHexes: exploredHexes ?? this.exploredHexes,
       seed: seed ?? this.seed,
       createdAt: createdAt ?? this.createdAt,
       turnStartedAt: turnStartedAt ?? this.turnStartedAt,

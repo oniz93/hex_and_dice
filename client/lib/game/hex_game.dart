@@ -148,6 +148,7 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
 
     gameState = state;
     hexMap.updateTerrain(state.terrain);
+    hexMap.updateFog(state);
 
     // Update structures
     for (final s in state.structures.values) {
@@ -194,7 +195,8 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
     }
 
     // Remove missing troops with a collapse animation. Entities already in a
-    // projectile-hit animation are managed by the impact callbacks.
+    // projectile-hit animation are managed by the impact callbacks. Units
+    // removed only because they slipped back into fog disappear silently.
     final missingTroops = _troopComponents.keys
         .where((id) =>
             !state.troops.containsKey(id) && !_animatingEntities.contains(id))
@@ -202,6 +204,13 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
     for (final id in missingTroops) {
       final tc = _troopComponents[id];
       if (tc == null) continue;
+      if (state.fogEnabled && !state.isHexVisible(tc.troop.hex)) {
+        tc.removeFromParent();
+        if (identical(_troopComponents[id], tc)) {
+          _troopComponents.remove(id);
+        }
+        continue;
+      }
       _animatingEntities.add(id);
       tc.startDeath(() {
         tc.removeFromParent();
@@ -221,6 +230,13 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
     for (final id in missingStructures) {
       final sc = _structureComponents[id];
       if (sc == null) continue;
+      if (state.fogEnabled && !state.isHexVisible(sc.structure.hex)) {
+        sc.removeFromParent();
+        if (identical(_structureComponents[id], sc)) {
+          _structureComponents.remove(id);
+        }
+        continue;
+      }
       _animatingEntities.add(id);
       sc.startDeath(() {
         sc.removeFromParent();

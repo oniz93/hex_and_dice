@@ -1,5 +1,6 @@
 import 'package:flame/components.dart';
 import '../../models/enums.dart';
+import '../../models/game_state.dart';
 import '../hex/cube_coord.dart';
 import '../hex/hex_layout.dart';
 import 'hex_tile_component.dart';
@@ -22,6 +23,28 @@ class HexMapComponent extends Component {
         );
         tiles[entry.key] = tile;
         add(tile);
+      }
+    }
+  }
+
+  /// Updates per-tile fog state from the latest (filtered) snapshot.
+  /// Visible hexes are full color, explored-not-visible hexes are darkened,
+  /// and unexplored tiles are hidden/fogged.
+  void updateFog(GameState state) {
+    if (!state.fogEnabled) {
+      for (final tile in tiles.values) {
+        tile.fog = FogState.visible;
+      }
+      return;
+    }
+    for (final entry in tiles.entries) {
+      final coord = entry.key;
+      if (state.visibleHexes.contains(coord)) {
+        entry.value.fog = FogState.visible;
+      } else if (state.exploredHexes.contains(coord)) {
+        entry.value.fog = FogState.explored;
+      } else {
+        entry.value.fog = FogState.hidden;
       }
     }
   }
