@@ -22,6 +22,10 @@ class StorageService {
   bool get muted => _prefs.getBool('muted') ?? false;
   Future<void> setMuted(bool value) => _prefs.setBool('muted', value);
 
+  bool get tutorialCompleted => _prefs.getBool('tutorialCompleted') ?? false;
+  Future<void> setTutorialCompleted(bool value) =>
+      _prefs.setBool('tutorialCompleted', value);
+
   String? get gameId => _prefs.getString('gameId');
   Future<void> setGameId(String value) => _prefs.setString('gameId', value);
 

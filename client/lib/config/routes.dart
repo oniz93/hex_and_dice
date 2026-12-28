@@ -7,6 +7,7 @@ import '../screens/matchmaking_screen.dart';
 import '../screens/create_room_screen.dart';
 import '../screens/join_room_screen.dart';
 import '../screens/lobby_screen.dart';
+import '../screens/tutorial_screen.dart';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../providers/settings_provider.dart';
@@ -50,6 +51,10 @@ final goRouter = GoRouter(
       path: '/lobby/:code',
       builder: (context, state) =>
           LobbyScreen(roomCode: state.pathParameters['code']!),
+    ),
+    GoRoute(
+      path: '/tutorial',
+      builder: (context, state) => const TutorialScreen(),
     ),
   ],
 );

@@ -8,6 +8,7 @@ class SettingsState {
   final double musicVol;
   final double sfxVol;
   final bool muted;
+  final bool tutorialCompleted;
   final String? gameId;
   final String? token;
   final String? playerId;
@@ -17,6 +18,7 @@ class SettingsState {
     required this.musicVol,
     required this.sfxVol,
     required this.muted,
+    this.tutorialCompleted = false,
     this.gameId,
     this.token,
     this.playerId,
@@ -27,6 +29,7 @@ class SettingsState {
     double? musicVol,
     double? sfxVol,
     bool? muted,
+    bool? tutorialCompleted,
     String? gameId,
     String? token,
     String? playerId,
@@ -36,6 +39,7 @@ class SettingsState {
       musicVol: musicVol ?? this.musicVol,
       sfxVol: sfxVol ?? this.sfxVol,
       muted: muted ?? this.muted,
+      tutorialCompleted: tutorialCompleted ?? this.tutorialCompleted,
       gameId: gameId ?? this.gameId,
       token: token ?? this.token,
       playerId: playerId ?? this.playerId,
@@ -53,6 +57,7 @@ class Settings extends _$Settings {
       musicVol: storage.musicVol,
       sfxVol: storage.sfxVol,
       muted: storage.muted,
+      tutorialCompleted: storage.tutorialCompleted,
       gameId: storage.gameId,
       token: storage.token,
       playerId: storage.playerId,
@@ -77,6 +82,11 @@ class Settings extends _$Settings {
   Future<void> setMuted(bool muted) async {
     await ref.read(storageServiceProvider).setMuted(muted);
     state = state.copyWith(muted: muted);
+  }
+
+  Future<void> setTutorialCompleted(bool completed) async {
+    await ref.read(storageServiceProvider).setTutorialCompleted(completed);
+    state = state.copyWith(tutorialCompleted: completed);
   }
 
   Future<void> setReconnectData(

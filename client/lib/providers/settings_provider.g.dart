@@ -41,7 +41,7 @@ final class SettingsProvider
   }
 }
 
-String _$settingsHash() => r'416f9eaa50fe295c010c7980b538369a7b453118';
+String _$settingsHash() => r'670c3469984125f2eb2bbff66f2078b2cea9c036';
 
 abstract class _$Settings extends $Notifier<SettingsState> {
   SettingsState build();
