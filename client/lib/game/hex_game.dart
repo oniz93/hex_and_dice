@@ -5,6 +5,7 @@ import 'package:flame/events.dart';
 import '../models/attack_event.dart';
 import '../models/game_state.dart';
 import '../models/enums.dart';
+import '../models/structure.dart';
 import 'animation/combat_feedback.dart';
 import 'components/hex_map_component.dart';
 import 'components/troop_component.dart';
@@ -28,8 +29,10 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
   final Map<String, StructureComponent> _structureComponents = {};
 
   bool _loaded = false;
+  bool _hasCenteredCamera = false;
   GameState? _pendingState;
   final Set<String> _animatingEntities = {};
+  final Set<String> _destroyedEntities = {};
 
   // Set from Flutter
   GameState? gameState;
@@ -147,7 +150,19 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
     }
 
     gameState = state;
-    hexMap.updateTerrain(state.terrain);
+    hexMap.updateTerrain(
+      state.terrain,
+      fogEnabled: state.fogEnabled,
+      radius: state.mapSize.radius,
+    );
+    hexMap.updateFog(state);
+
+    if (!_hasCenteredCamera) {
+      _hasCenteredCamera = true;
+      if (state.fogEnabled) {
+        _centerCameraOnVisibleArea(state);
+      }
+    }
 
     // Update structures
     for (final s in state.structures.values) {
@@ -193,44 +208,118 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
       }
     }
 
-    // Remove missing troops with a collapse animation. Entities already in a
-    // projectile-hit animation are managed by the impact callbacks.
+    // Remove missing troops. Under fog of war an entity can vanish from the
+    // filtered snapshot merely by leaving sight, so only entities explicitly
+    // marked destroyed (or already mid attack-impact animation) may play the
+    // death animation; everything else disappears silently.
     final missingTroops = _troopComponents.keys
-        .where((id) =>
-            !state.troops.containsKey(id) && !_animatingEntities.contains(id))
+        .where((id) => !state.troops.containsKey(id))
         .toList();
     for (final id in missingTroops) {
       final tc = _troopComponents[id];
       if (tc == null) continue;
-      _animatingEntities.add(id);
-      tc.startDeath(() {
+      if (_animatingEntities.contains(id)) {
+        // Managed by the projectile impact callback.
+        _destroyedEntities.remove(id);
+        continue;
+      }
+      final explicitlyDestroyed = _destroyedEntities.remove(id);
+      if (!state.fogEnabled || explicitlyDestroyed) {
+        _animatingEntities.add(id);
+        tc.startDeath(() {
+          tc.removeFromParent();
+          if (identical(_troopComponents[id], tc)) {
+            _troopComponents.remove(id);
+          }
+          _animatingEntities.remove(id);
+        });
+      } else {
         tc.removeFromParent();
         if (identical(_troopComponents[id], tc)) {
           _troopComponents.remove(id);
         }
-        _animatingEntities.remove(id);
-      });
+      }
     }
 
-    // Same for structures (e.g. if a future rule destroys one).
+    // Same for structures (e.g. if a future rule destroys one). Under fog,
+    // structures that merely leave sight are removed silently.
     final missingStructures = _structureComponents.keys
-        .where((id) =>
-            !state.structures.containsKey(id) &&
-            !_animatingEntities.contains(id))
+        .where((id) => !state.structures.containsKey(id))
         .toList();
     for (final id in missingStructures) {
       final sc = _structureComponents[id];
       if (sc == null) continue;
-      _animatingEntities.add(id);
-      sc.startDeath(() {
+      if (_animatingEntities.contains(id)) {
+        _destroyedEntities.remove(id);
+        continue;
+      }
+      final explicitlyDestroyed = _destroyedEntities.remove(id);
+      if (!state.fogEnabled || explicitlyDestroyed) {
+        _animatingEntities.add(id);
+        sc.startDeath(() {
+          sc.removeFromParent();
+          if (identical(_structureComponents[id], sc)) {
+            _structureComponents.remove(id);
+          }
+          _animatingEntities.remove(id);
+        });
+      } else {
         sc.removeFromParent();
         if (identical(_structureComponents[id], sc)) {
           _structureComponents.remove(id);
         }
-        _animatingEntities.remove(id);
-      });
+      }
     }
   }
+
+  /// Marks an entity as explicitly destroyed by the server (e.g. a
+  /// `troop_destroyed` delta) so it plays the death animation even under fog.
+  void markTroopDestroyed(String unitId) {
+    _destroyedEntities.add(unitId);
+  }
+
+  void _centerCameraOnVisibleArea(GameState state) {
+    Structure? hq;
+    for (final structure in state.structures.values) {
+      if (structure.type == StructureType.hq) {
+        hq = structure;
+        break;
+      }
+    }
+    if (hq != null) {
+      final pos = layout.hexToPixel(hq.hex);
+      camera.viewfinder.position = Vector2(pos.dx, pos.dy);
+      return;
+    }
+    if (state.visibleHexes.isEmpty) return;
+    double sumX = 0;
+    double sumY = 0;
+    for (final hex in state.visibleHexes) {
+      final pos = layout.hexToPixel(hex);
+      sumX += pos.dx;
+      sumY += pos.dy;
+    }
+    final count = state.visibleHexes.length;
+    camera.viewfinder.position = Vector2(sumX / count, sumY / count);
+  }
+
+  /// Test-only hook that prepares the component maps without loading image
+  /// assets through the Flame engine.
+  @visibleForTesting
+  void debugPrepareForTest() {
+    hexMap = HexMapComponent(layout, tileSprites);
+    world.add(hexMap);
+    _loaded = true;
+  }
+
+  /// Test-only accessor for troop components.
+  @visibleForTesting
+  TroopComponent? debugTroopComponent(String id) => _troopComponents[id];
+
+  /// Test-only accessor for structure components.
+  @visibleForTesting
+  StructureComponent? debugStructureComponent(String id) =>
+      _structureComponents[id];
 
   void updateSelection(Set<CubeCoord> moves, Set<CubeCoord> attacks) {
     hexMap.updateHighlights(moves, attacks);

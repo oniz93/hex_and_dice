@@ -20,6 +20,8 @@ class Troop {
   final int def;
   final int mobility;
   final int range;
+  @JsonKey(name: 'vision_range', defaultValue: 0)
+  final int visionRange;
   final String damage;
   @JsonKey(name: 'is_ready')
   final bool isReady;
@@ -43,6 +45,7 @@ class Troop {
     required this.def,
     required this.mobility,
     required this.range,
+    this.visionRange = 0,
     required this.damage,
     required this.isReady,
     required this.hasMoved,
@@ -71,6 +74,7 @@ class Troop {
     int? def,
     int? mobility,
     int? range,
+    int? visionRange,
     String? damage,
     bool? isReady,
     bool? hasMoved,
@@ -89,6 +93,7 @@ class Troop {
       def: def ?? this.def,
       mobility: mobility ?? this.mobility,
       range: range ?? this.range,
+      visionRange: visionRange ?? this.visionRange,
       damage: damage ?? this.damage,
       isReady: isReady ?? this.isReady,
       hasMoved: hasMoved ?? this.hasMoved,

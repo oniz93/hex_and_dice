@@ -51,6 +51,7 @@ type ReconnectEvent struct {
 // NewEngine creates a new game engine for the given state.
 func NewEngine(ctx context.Context, state *GameState, hub *ws.Hub, st store.Store) *Engine {
 	ctx, cancel := context.WithCancel(ctx)
+	RecalculateVisibility(state)
 	return &Engine{
 		State:          state,
 		Hub:            hub,
@@ -331,15 +332,18 @@ func (e *Engine) startGame() {
 
 	// Map should already be generated before engine starts
 	e.State.Phase = model.PhaseGameStarted
+	RecalculateVisibility(e.State)
 
-	// Broadcast full game state to both players
+	// Broadcast full (fog-filtered) game state to both players
 	e.broadcastFullState()
 
 	// Start first turn
 	e.State.TurnNumber = 1
+	prevVis := snapshotVisibility(e.State)
 	turnStart := RunTurnStart(e.State, e.Roller)
+	RecalculateVisibility(e.State)
 
-	e.Hub.BroadcastMessage(ws.MsgTurnStart, turnStart)
+	e.broadcastTurnStartFiltered(turnStart, prevVis)
 	e.startTurnTimer()
 
 	// If the bot goes first, trigger its turn.
@@ -569,7 +573,8 @@ func (e *Engine) runStructureCombat() {
 		}
 
 		result := ResolveStructureFire(e.State, e.Roller, structure, target)
-		e.Hub.BroadcastMessage(ws.MsgStructureFires, result)
+		preVis := snapshotVisibility(e.State)
+		e.broadcastFogDelta(ws.MsgStructureFires, result, preVis)
 
 		if result.Killed {
 			destroyedData := &ws.TroopDestroyedData{
@@ -579,12 +584,17 @@ func (e *Engine) runStructureCombat() {
 				HexS:   target.Hex.S,
 				Cause:  "structure_fire",
 			}
-			e.Hub.BroadcastMessage(ws.MsgTroopDestroyed, destroyedData)
+			targetOwnerID := target.OwnerID
 			e.State.RemoveTroop(target.ID)
+			RecalculateVisibility(e.State)
+			e.broadcastFogDelta(ws.MsgTroopDestroyed, destroyedData, preVis, targetOwnerID)
+		} else {
+			RecalculateVisibility(e.State)
 		}
 	}
 
 	e.State.Phase = model.PhasePlayerAction
+	e.broadcastFilteredStateToPlayers()
 }
 
 // startTurnTimer starts the turn countdown timer.
@@ -628,21 +638,83 @@ func (e *Engine) sendNack(action PlayerAction, code, message string) {
 	}
 }
 
-// broadcastDeltas sends all delta messages from an ActionResult to both players.
+// broadcastDeltas recalculates fog visibility, sends each delta only to
+// players allowed to see it, and then sends each player a fog-filtered full
+// snapshot so entity visibility changes (entering/leaving sight) are always
+// consistent with the authoritative server state.
 func (e *Engine) broadcastDeltas(result *ActionResult) {
+	prevVis := snapshotVisibility(e.State)
+	RecalculateVisibility(e.State)
 	for i, delta := range result.Deltas {
-		e.Hub.BroadcastMessage(result.DeltaTypes[i], delta)
+		e.broadcastFogDelta(result.DeltaTypes[i], delta, prevVis)
+	}
+	e.broadcastFilteredStateToPlayers()
+}
+
+func (e *Engine) broadcastTurnStartFiltered(data *ws.TurnStartData, prevVis map[string]*VisibilityState) {
+	if data == nil {
+		return
+	}
+	for _, player := range e.State.Players {
+		if player.ID == "" {
+			continue
+		}
+		var prev *VisibilityState
+		if prevVis != nil {
+			prev = prevVis[player.ID]
+		}
+		filtered := e.State.FilteredTurnStartForPlayer(player.ID, data, prev)
+		e.Hub.SendMessageTo(player.ID, ws.MsgTurnStart, filtered)
 	}
 }
 
-// sendFullState sends the complete game state to a specific player.
-func (e *Engine) sendFullState(playerID string) {
-	e.Hub.SendMessageTo(playerID, ws.MsgGameState, e.State)
+func (e *Engine) broadcastFogDelta(msgType string, delta interface{}, prevVis map[string]*VisibilityState, forcePlayers ...string) {
+	forced := make(map[string]bool, len(forcePlayers))
+	for _, id := range forcePlayers {
+		forced[id] = true
+	}
+	for _, player := range e.State.Players {
+		if player.ID == "" {
+			continue
+		}
+		if msgType == ws.MsgTurnStart {
+			if data, ok := delta.(*ws.TurnStartData); ok && data != nil {
+				var prev *VisibilityState
+				if prevVis != nil {
+					prev = prevVis[player.ID]
+				}
+				filtered := e.State.FilteredTurnStartForPlayer(player.ID, data, prev)
+				e.Hub.SendMessageTo(player.ID, ws.MsgTurnStart, filtered)
+			}
+			continue
+		}
+		var prev *VisibilityState
+		if prevVis != nil {
+			prev = prevVis[player.ID]
+		}
+		if forced[player.ID] || e.State.deltaVisibleToPlayer(player.ID, msgType, delta, prev) {
+			e.Hub.SendMessageTo(player.ID, msgType, delta)
+		}
+	}
 }
 
-// broadcastFullState sends the complete game state to all connected players.
+func (e *Engine) broadcastFilteredStateToPlayers() {
+	for _, player := range e.State.Players {
+		if player.ID == "" {
+			continue
+		}
+		e.Hub.SendMessageTo(player.ID, ws.MsgGameState, e.State.FilteredForPlayer(player.ID))
+	}
+}
+
+// sendFullState sends the complete fog-filtered game state to a specific player.
+func (e *Engine) sendFullState(playerID string) {
+	e.Hub.SendMessageTo(playerID, ws.MsgGameState, e.State.FilteredForPlayer(playerID))
+}
+
+// broadcastFullState sends the fog-filtered complete game state to all players.
 func (e *Engine) broadcastFullState() {
-	e.Hub.BroadcastMessage(ws.MsgGameState, e.State)
+	e.broadcastFilteredStateToPlayers()
 }
 
 // snapshotState persists the game state to Redis.
@@ -676,6 +748,8 @@ func (e *Engine) snapshotState() {
 
 // RunTurnStart executes the turn start pipeline and returns the delta data.
 func RunTurnStart(gs *GameState, roller *dice.Roller) *ws.TurnStartData {
+	// Capture ownership/positions before ApplyStormDamage removes killed units.
+	gs.turnStartMeta = captureTurnStartMeta(gs)
 	gs.Phase = model.PhaseTurnStart
 	activePlayerID := gs.ActivePlayerID()
 

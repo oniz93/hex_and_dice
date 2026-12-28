@@ -24,15 +24,15 @@ func NewTestGame() *TestBuilder {
 				StructureIncome: 50,
 			},
 			Troops: map[string]config.TroopConfig{
-				"marine":    {Cost: 100, HP: 10, ATK: 3, DEF: 14, Mobility: 3, Range: 1, Damage: "1D6+1"},
-				"sniper":    {Cost: 150, HP: 6, ATK: 4, DEF: 11, Mobility: 2, Range: 3, Damage: "1D8"},
-				"hoverbike": {Cost: 200, HP: 8, ATK: 4, DEF: 12, Mobility: 5, Range: 1, Damage: "1D8+1"},
-				"mech":      {Cost: 350, HP: 12, ATK: 5, DEF: 10, Mobility: 1, Range: 3, Damage: "2D6+2", AntiStructureMultiplier: 2},
+				"marine":    {Cost: 100, HP: 10, ATK: 3, DEF: 14, Mobility: 3, Range: 1, Damage: "1D6+1", VisionRange: 4},
+				"sniper":    {Cost: 150, HP: 6, ATK: 4, DEF: 11, Mobility: 2, Range: 3, Damage: "1D8", VisionRange: 5},
+				"hoverbike": {Cost: 200, HP: 8, ATK: 4, DEF: 12, Mobility: 5, Range: 1, Damage: "1D8+1", VisionRange: 6},
+				"mech":      {Cost: 350, HP: 12, ATK: 5, DEF: 10, Mobility: 1, Range: 3, Damage: "2D6+2", AntiStructureMultiplier: 2, VisionRange: 3},
 			},
 			Structures: map[string]config.StructureConfig{
-				"outpost":        {HP: 8, ATK: 2, DEF: 12, Range: 2, Damage: "1D4", Income: 50, Spawn: true},
-				"command_center": {HP: 15, ATK: 4, DEF: 15, Range: 3, Damage: "1D6+2", Income: 50, Spawn: true},
-				"hq":             {HP: 20, ATK: 3, DEF: 16, Range: 2, Damage: "1D6", Income: 0, Spawn: true},
+				"outpost":        {HP: 8, ATK: 2, DEF: 12, Range: 2, Damage: "1D4", Income: 50, Spawn: true, VisionRange: 4},
+				"command_center": {HP: 15, ATK: 4, DEF: 15, Range: 3, Damage: "1D6+2", Income: 50, Spawn: true, VisionRange: 5},
+				"hq":             {HP: 20, ATK: 3, DEF: 16, Range: 2, Damage: "1D6", Income: 0, Spawn: true, VisionRange: 5},
 			},
 			NeutralMod: config.NeutralModConfig{
 				ATKReduction:   2,
@@ -133,6 +133,7 @@ func (b *TestBuilder) Build() *GameState {
 			b.state.Terrain[c] = model.TerrainPlains
 		}
 	}
+	RecalculateVisibility(b.state)
 	return b.state
 }
 

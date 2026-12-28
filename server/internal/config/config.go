@@ -83,18 +83,20 @@ type TroopConfig struct {
 	DEF                     int    `yaml:"def"`
 	Mobility                int    `yaml:"mobility"`
 	Range                   int    `yaml:"range"`
+	VisionRange             int    `yaml:"vision_range"`
 	Damage                  string `yaml:"damage"`
 	AntiStructureMultiplier int    `yaml:"anti_structure_multiplier,omitempty"`
 }
 
 type StructureConfig struct {
-	HP     int    `yaml:"hp"`
-	ATK    int    `yaml:"atk"`
-	DEF    int    `yaml:"def"`
-	Range  int    `yaml:"range"`
-	Damage string `yaml:"damage"`
-	Income int    `yaml:"income"`
-	Spawn  bool   `yaml:"spawn"`
+	HP          int    `yaml:"hp"`
+	ATK         int    `yaml:"atk"`
+	DEF         int    `yaml:"def"`
+	Range       int    `yaml:"range"`
+	VisionRange int    `yaml:"vision_range"`
+	Damage      string `yaml:"damage"`
+	Income      int    `yaml:"income"`
+	Spawn       bool   `yaml:"spawn"`
 }
 
 type NeutralModConfig struct {

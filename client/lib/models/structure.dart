@@ -19,6 +19,8 @@ class Structure {
   final int atk;
   final int def;
   final int range;
+  @JsonKey(name: 'vision_range', defaultValue: 0)
+  final int visionRange;
   final String damage;
   final int income;
   @JsonKey(name: 'can_spawn')
@@ -34,6 +36,7 @@ class Structure {
     required this.atk,
     required this.def,
     required this.range,
+    this.visionRange = 0,
     required this.damage,
     required this.income,
     required this.canSpawn,
@@ -57,6 +60,7 @@ class Structure {
     int? atk,
     int? def,
     int? range,
+    int? visionRange,
     String? damage,
     int? income,
     bool? canSpawn,
@@ -71,6 +75,7 @@ class Structure {
       atk: atk ?? this.atk,
       def: def ?? this.def,
       range: range ?? this.range,
+      visionRange: visionRange ?? this.visionRange,
       damage: damage ?? this.damage,
       income: income ?? this.income,
       canSpawn: canSpawn ?? this.canSpawn,

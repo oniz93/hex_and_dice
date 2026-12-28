@@ -16,6 +16,7 @@ type Troop struct {
 	DEF               int       `json:"def"`
 	Mobility          int       `json:"mobility"`
 	Range             int       `json:"range"`
+	VisionRange       int       `json:"vision_range"`
 	Damage            string    `json:"damage"` // Dice notation, e.g. "1D6+1"
 	IsReady           bool      `json:"is_ready"`
 	HasMoved          bool      `json:"has_moved"`

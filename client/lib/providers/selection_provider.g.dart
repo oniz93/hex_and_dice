@@ -42,7 +42,7 @@ final class SelectionStateNotifierProvider
 }
 
 String _$selectionStateNotifierHash() =>
-    r'a2722d49019220011f12eba4993d15f8cc2a3abb';
+    r'fc17b41a4b61c972ec6d5d6317a6dd798bcafeb2';
 
 abstract class _$SelectionStateNotifier extends $Notifier<SelectionState> {
   SelectionState build();
