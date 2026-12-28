@@ -38,17 +38,50 @@ void main() {
     final original = controller.state;
 
     expect(controller.handleHexTap(tutorialEnemyHex), isFalse);
+    expect(controller.hint, 'Tap your Marine first.');
     expect(controller.handleHexTap(tutorialStructureHex), isFalse);
+    expect(controller.hint, 'Tap your Marine first.');
     expect(controller.step, TutorialStep.move);
     expect(controller.selectedUnitId, isNull);
     expect(identical(controller.state, original), isTrue);
 
-    // Select marine, then tapping a wrong hex does not move it.
+    // Selecting the marine clears the hint; a wrong move tap shows the next.
     expect(controller.handleHexTap(tutorialMarineStart), isTrue);
+    expect(controller.hint, isNull);
     expect(controller.handleHexTap(const CubeCoord(3, -3, 0)), isFalse);
+    expect(controller.hint, 'Tap the blue highlighted hex to move.');
     expect(controller.step, TutorialStep.move);
     expect(controller.state.troops[tutorialMarineId]!.hex,
         tutorialMarineStart);
+  });
+
+  test('wrong taps at attack and purchase stages show step-specific hints',
+      () {
+    final controller = TutorialController();
+    _completeMove(controller);
+    expect(controller.hint, isNull);
+
+    // Attack step: selecting marine clears hint, wrong tap gives attack hint.
+    expect(controller.handleHexTap(tutorialEnemyHex), isFalse);
+    expect(controller.hint, 'Tap your Marine first.');
+    final marine = controller.state.troops[tutorialMarineId]!;
+    expect(controller.handleHexTap(marine.hex), isTrue);
+    expect(controller.hint, isNull);
+    expect(controller.handleHexTap(const CubeCoord(3, -3, 0)), isFalse);
+    expect(controller.hint, 'Tap the red highlighted enemy to attack.');
+    expect(controller.handleHexTap(tutorialEnemyHex), isTrue);
+    expect(controller.hint, isNull);
+    expect(controller.step, TutorialStep.purchase);
+
+    // Purchase step: wrong tap points at the Command Center.
+    expect(controller.handleHexTap(tutorialMarineStart), isFalse);
+    expect(controller.hint, 'Tap your highlighted Command Center.');
+    expect(controller.handleHexTap(tutorialStructureHex), isTrue);
+    expect(controller.hint, isNull);
+
+    // Successful purchase clears any hint and completes.
+    expect(controller.purchaseTroop(TroopType.marine), isTrue);
+    expect(controller.hint, isNull);
   });
 
   test('move step selects marine and moves to highlighted hex', () {
@@ -67,6 +100,7 @@ void main() {
 
     // Tapping the enemy before selecting the marine is rejected.
     expect(controller.handleHexTap(tutorialEnemyHex), isFalse);
+    expect(controller.hint, 'Tap your Marine first.');
     expect(controller.step, TutorialStep.attack);
 
     _completeAttack(controller);
@@ -126,5 +160,6 @@ void main() {
     expect(controller.state.troops.containsKey(tutorialEnemyId), isTrue);
     expect(controller.state.players[0].coins, 300);
     expect(controller.highlightedMoves, isEmpty);
+    expect(controller.hint, isNull);
   });
 }

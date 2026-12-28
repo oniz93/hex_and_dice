@@ -24,6 +24,9 @@ class TutorialController {
   String? selectedStructureId;
   CubeCoord? selectedHex;
 
+  /// Contextual guidance shown after a rejected tap; cleared on a valid tap.
+  String? hint;
+
   Set<CubeCoord> highlightedMoves = const {};
   Set<CubeCoord> highlightedAttacks = const {};
 
@@ -85,6 +88,7 @@ class TutorialController {
     selectedUnitId = null;
     selectedStructureId = null;
     selectedHex = null;
+    hint = null;
     _updateHighlights();
   }
 
@@ -110,13 +114,16 @@ class TutorialController {
       if (hex == marine.hex) {
         selectedUnitId = tutorialMarineId;
         selectedHex = hex;
+        hint = null;
         _updateHighlights();
         return true;
       }
+      hint = 'Tap your Marine first.';
       return false;
     }
 
     if (hex != tutorialMoveTarget || !highlightedMoves.contains(hex)) {
+      hint = 'Tap the blue highlighted hex to move.';
       return false;
     }
 
@@ -136,6 +143,7 @@ class TutorialController {
 
     selectedUnitId = null;
     selectedHex = null;
+    hint = null;
     step = TutorialStep.attack;
     _updateHighlights();
     return true;
@@ -149,13 +157,16 @@ class TutorialController {
       if (hex == marine.hex) {
         selectedUnitId = tutorialMarineId;
         selectedHex = hex;
+        hint = null;
         _updateHighlights();
         return true;
       }
+      hint = 'Tap your Marine first.';
       return false;
     }
 
     if (hex != tutorialEnemyHex || !highlightedAttacks.contains(hex)) {
+      hint = 'Tap the red highlighted enemy to attack.';
       return false;
     }
     if (!state.troops.containsKey(tutorialEnemyId)) return false;
@@ -172,6 +183,7 @@ class TutorialController {
 
     selectedUnitId = null;
     selectedHex = null;
+    hint = null;
     step = TutorialStep.purchase;
     _updateHighlights();
     return true;
@@ -182,10 +194,12 @@ class TutorialController {
     if (structure == null ||
         structure.ownerId != tutorialPlayerId ||
         hex != structure.hex) {
+      hint = 'Tap your highlighted Command Center.';
       return false;
     }
     selectedStructureId = tutorialStructureId;
     selectedHex = hex;
+    hint = null;
     _updateHighlights();
     return true;
   }
@@ -223,6 +237,7 @@ class TutorialController {
       def: stats.def,
       mobility: stats.mobility,
       range: stats.range,
+      visionRange: stats.visionRange,
       damage: stats.damage,
       isReady: false,
       hasMoved: false,
@@ -239,6 +254,7 @@ class TutorialController {
     state = state.copyWith(troops: troops, players: players);
     selectedStructureId = null;
     selectedHex = null;
+    hint = null;
     step = TutorialStep.complete;
     _updateHighlights();
     return true;

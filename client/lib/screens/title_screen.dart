@@ -37,16 +37,20 @@ class _TitleScreenState extends ConsumerState<TitleScreen> {
         ),
         actions: [
           TextButton(
-            onPressed: () {
-              ref.read(settingsProvider.notifier).setTutorialCompleted(true);
-              Navigator.of(dialogContext).pop();
+            onPressed: () async {
+              await ref
+                  .read(settingsProvider.notifier)
+                  .setTutorialCompleted(true);
+              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
             },
             child: const Text('SKIP'),
           ),
           TextButton(
-            onPressed: () {
-              ref.read(settingsProvider.notifier).setTutorialCompleted(true);
-              Navigator.of(dialogContext).pop();
+            onPressed: () async {
+              await ref
+                  .read(settingsProvider.notifier)
+                  .setTutorialCompleted(true);
+              if (dialogContext.mounted) Navigator.of(dialogContext).pop();
               if (mounted) context.go('/play');
             },
             child: const Text('PLAY'),
