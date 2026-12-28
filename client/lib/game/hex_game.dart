@@ -31,6 +31,8 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
   bool _loaded = false;
   bool _hasCenteredCamera = false;
   GameState? _pendingState;
+  Set<CubeCoord>? _pendingMoves;
+  Set<CubeCoord>? _pendingAttacks;
   final Set<String> _animatingEntities = {};
   final Set<String> _destroyedEntities = {};
 
@@ -124,6 +126,11 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
     if (_pendingState != null) {
       updateGameState(_pendingState!);
       _pendingState = null;
+    }
+    if (_pendingMoves != null && _pendingAttacks != null) {
+      hexMap.updateHighlights(_pendingMoves!, _pendingAttacks!);
+      _pendingMoves = null;
+      _pendingAttacks = null;
     }
   }
 
@@ -322,6 +329,11 @@ class HexGame extends FlameGame with TapCallbacks, ScaleDetector {
       _structureComponents[id];
 
   void updateSelection(Set<CubeCoord> moves, Set<CubeCoord> attacks) {
+    if (!_loaded) {
+      _pendingMoves = moves;
+      _pendingAttacks = attacks;
+      return;
+    }
     hexMap.updateHighlights(moves, attacks);
   }
 
